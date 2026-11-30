@@ -41,6 +41,8 @@ requirements:
     - numdifftools
 
 test:
+  requires:
+    - pytest
   imports:
     - pysces
   commands:

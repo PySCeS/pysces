@@ -59,11 +59,13 @@ classifiers=[
 parscan = ['ipyparallel', 'multiprocess']
 cvode = ['assimulo']
 sbml = ['python_libsbml']
+test = ['pytest']
 all = [
 	'ipyparallel',
 	'multiprocess',
 	'assimulo',
-	'python_libsbml'
+	'python_libsbml',
+	'pytest'
 ]
 
 [project.urls]
@@ -95,6 +97,7 @@ archs = "auto64"
 skip = "*musllinux*"
 build-verbosity = "3"
 test-command = "python -s -c \"import pysces; pysces.test(3)\""
+test-requires = ["pytest"]
 build-frontend="pip"
 
 [tool.cibuildwheel.linux]

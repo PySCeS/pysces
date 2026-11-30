@@ -150,14 +150,6 @@ class TimerBox:
             pass
 
 
-def CopyTestModels(*args, **kwargs):
-    print("moved to PyscesTest")
-
-
-def CopyModels(*args, **kwargs):
-    print("dead")
-
-
 def ConvertFileD2U(Filelist):
     """
     Converts a [Filename] from rn to n inplace no effect if the line termination is correct
