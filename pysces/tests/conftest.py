@@ -1,0 +1,169 @@
+"""
+Shared pytest configuration for the PySCeS test suite.
+
+Markers (registered in pyproject.toml, and again below so that they are also
+known when the suite runs from an installed wheel via ``pysces.test()``):
+
+- ``basic``    low-level numerical algorithms (old test level 1)
+- ``model``    model-based tests: State, MCA, scans, ... (old level 2)
+- ``external`` Fortran extensions NLEQ2/PITCON (old level 3)
+- ``sbml``     needs python-libsbml (skipped automatically if missing)
+- ``cvode``    needs assimulo (skipped automatically if missing)
+- ``slow``     long-running tests
+
+Isolation: every test runs with ``pysces`` model/output directories pointed at
+temporary directories, so tests do not read or write the user's ``~/Pysces``.
+(Note: ``import pysces`` itself still regenerates ``~/Pysces/infix_tabmodule.py``
+at import time, before any fixture can run.)
+"""
+
+import os
+import shutil
+import textwrap
+import importlib.util
+
+import pytest
+
+import pysces
+import pysces.PyscesModel as _PyscesModel
+
+MARKERS = {
+    'basic': 'low-level numerical algorithm tests (level 1)',
+    'model': 'model-based tests: steady state, MCA, scans (level 2)',
+    'external': 'tests needing the Fortran NLEQ2/PITCON extensions (level 3)',
+    'sbml': 'tests needing python-libsbml (skipped if not installed)',
+    'cvode': 'tests needing assimulo/CVODE (skipped if not installed)',
+    'slow': 'long-running tests',
+}
+
+# marker -> (importable module, reason) for automatic skipping
+_OPTIONAL_MODULES = {
+    'sbml': ('libsbml', 'python-libsbml is not installed'),
+    'cvode': ('assimulo', 'assimulo is not installed'),
+}
+
+TEST_MODEL_SRC = os.path.join(os.path.dirname(pysces.__file__), 'pscmodels')
+
+
+def pytest_configure(config):
+    for name, desc in MARKERS.items():
+        config.addinivalue_line('markers', f'{name}: {desc}')
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip tests whose optional dependency is not installed."""
+    missing = {
+        marker: reason
+        for marker, (module, reason) in _OPTIONAL_MODULES.items()
+        if importlib.util.find_spec(module) is None
+    }
+    if not missing:
+        return
+    for item in items:
+        for marker, reason in missing.items():
+            if marker in item.keywords:
+                item.add_marker(pytest.mark.skip(reason=reason))
+
+
+# ---------------------------------------------------------------------------
+# Directory isolation
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope='session')
+def model_dir(tmp_path_factory):
+    """Session-wide temporary copy of the ``pysces_test_*`` models.
+
+    Replaces the old ``CopyTestModels()``, which copied into ``~/Pysces/psc``.
+    """
+    dest = tmp_path_factory.mktemp('psc')
+    for fname in os.listdir(TEST_MODEL_SRC):
+        if fname.startswith('pysces_test_') and fname.endswith(('.psc', '.xml')):
+            shutil.copy(os.path.join(TEST_MODEL_SRC, fname), dest / fname)
+    return str(dest)
+
+
+@pytest.fixture(autouse=True)
+def isolate_pysces_dirs(tmp_path, monkeypatch, model_dir):
+    """Point PySCeS' model and output directories at temporary locations.
+
+    ``PyscesModel`` binds ``MODEL_DIR``/``OUTPUT_DIR`` at import time (they are
+    used e.g. by ``LoadFromString`` and for serialisation), so patch those as
+    well as the package-level attributes. The working directory is moved to a
+    per-test temporary directory so stray output files land there too.
+    """
+    out_dir = tmp_path / 'output'
+    out_dir.mkdir()
+    monkeypatch.setattr(pysces, 'model_dir', model_dir)
+    monkeypatch.setattr(pysces, 'output_dir', str(out_dir))
+    monkeypatch.setattr(_PyscesModel, 'MODEL_DIR', model_dir)
+    monkeypatch.setattr(_PyscesModel, 'OUTPUT_DIR', str(out_dir))
+    monkeypatch.chdir(tmp_path)
+    return out_dir
+
+
+# ---------------------------------------------------------------------------
+# Model fixtures (function-scoped: models are mutable)
+# ---------------------------------------------------------------------------
+
+
+def _load(name, model_dir):
+    return pysces.model(name, dir=model_dir)
+
+
+@pytest.fixture
+def linear1(model_dir):
+    return _load('pysces_test_linear1.psc', model_dir)
+
+
+@pytest.fixture
+def branch1(model_dir):
+    return _load('pysces_test_branch1.psc', model_dir)
+
+
+@pytest.fixture
+def moiety1(model_dir):
+    return _load('pysces_test_moiety1.psc', model_dir)
+
+
+@pytest.fixture
+def string_model():
+    """Factory that builds a model from an inline PSC string.
+
+    Usage::
+
+        def test_x(string_model):
+            mod = string_model('''
+                FIX: X0
+                R1:
+                    X0 = S1
+                    k1*X0
+                ...
+            ''')
+
+    Note that ``FIX:`` must come before the reactions in PSC syntax.
+    """
+
+    def _make(fstring, name='string_model'):
+        return pysces.model(
+            name, loader='string', fString=textwrap.dedent(fstring)
+        )
+
+    return _make
+
+
+# ---------------------------------------------------------------------------
+# Fortran extension guards
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def require_nleq2():
+    if not pysces.nleq2_switch:
+        pytest.skip('NLEQ2 Fortran extension not available')
+
+
+@pytest.fixture
+def require_pitcon():
+    if not pysces.pitcon_switch:
+        pytest.skip('PITCON Fortran extension not available')

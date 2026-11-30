@@ -73,6 +73,22 @@ source = "https://github.com/PySCeS/pysces"
 download = "https://github.com/PySCeS/pysces/releases"
 tracker = "https://github.com/PySCeS/pysces/issues"
 
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["pysces/tests"]
+addopts = "-ra"
+markers = [
+	"basic: low-level numerical algorithm tests (level 1)",
+	"model: model-based tests: steady state, MCA, scans (level 2)",
+	"external: tests needing the Fortran NLEQ2/PITCON extensions (level 3)",
+	"sbml: tests needing python-libsbml (skipped if not installed)",
+	"cvode: tests needing assimulo/CVODE (skipped if not installed)",
+	"slow: long-running tests",
+]
+filterwarnings = [
+	"default",
+]
+
 [tool.cibuildwheel]
 build = "cp314-* cp313-* cp312-* cp311-*"
 archs = "auto64"
