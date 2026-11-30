@@ -91,6 +91,18 @@ filterwarnings = [
 	"default",
 ]
 
+[tool.coverage.run]
+source = ["pysces"]
+omit = [
+	"pysces/tests/*",
+	# legacy modules that are not valid Python 3 and cannot be parsed
+	"pysces/contrib/sbw/*",
+	"pysces/contrib/visualise/*",
+]
+
+[tool.coverage.report]
+skip_empty = true
+
 [tool.cibuildwheel]
 build = "cp314-* cp313-* cp312-* cp311-*"
 archs = "auto64"
