@@ -476,7 +476,7 @@ def loadSBML(sbmlfile, sbmldir=None, pscfile=None, pscdir=None):
     interface.convertSBML2PSC(sbmlfile, sbmldir, pscfile, pscdir)
     return model(pscfile, pscdir)
 
-from .PyscesTest import PyscesTest as test
+from .PyscesTest import test
 
 write = None
 try:
