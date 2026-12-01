@@ -71,3 +71,41 @@ class TestMoietyConservation:
         moiety1.State()
         s_ss = moiety1.state_species[_idx(moiety1.species, cols)]
         assert_allclose(G @ s_ss, G @ s0, rtol=1e-10)
+
+
+class TestSerialStoichiometry:
+    """Stoichiometry_Save_Serial / Stoichiometry_Load_Serial round-trip."""
+
+    def test_serial_dir_is_isolated(self, moiety1, isolate_pysces_dirs):
+        serial_dir = moiety1.__settings__['serial_dir']
+        assert serial_dir.startswith(str(isolate_pysces_dirs))
+
+    def test_roundtrip(self, struct_model):
+        struct_model.Stoichiometry_Save_Serial()
+        stc = struct_model.Stoichiometry_Load_Serial()
+        assert list(stc.__species__) == list(struct_model.__species__)
+        assert list(stc.__reactions__) == list(struct_model.__reactions__)
+        assert_allclose(stc.nmatrix, struct_model.nmatrix, rtol=0, atol=0)
+        assert_allclose(stc.lmatrix, struct_model.lmatrix, rtol=0, atol=0)
+        assert_allclose(stc.kmatrix, struct_model.kmatrix, rtol=0, atol=0)
+
+    def test_reload_uses_saved_stoichiometry(self, moiety1, capsys):
+        moiety1.State()
+        ref = moiety1.state_species.copy()
+        moiety1.Stoichiometry_Save_Serial()
+        capsys.readouterr()
+
+        moiety1.reLoad(stoich_load=1)
+        out = capsys.readouterr().out
+        assert 'Stoichiometry verified' in out
+        moiety1.State()
+        assert_allclose(moiety1.state_species, ref, rtol=1e-12)
+
+    def test_load_missing_raises(self, linear1):
+        with pytest.raises(RuntimeError, match='does not exist'):
+            linear1.Stoichiometry_Load_Serial()
+
+    def test_reload_without_saved_file_reanalyses(self, linear1, capsys):
+        linear1.reLoad(stoich_load=1)
+        assert 'reanalysing' in capsys.readouterr().out
+        test_kernel_matrix(linear1)  # the fresh analysis is still consistent
