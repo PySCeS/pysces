@@ -1,0 +1,390 @@
+"""
+Assignment rules (``!F``), rate rules (``RateRule:``) and functions
+(``Function:``) in ``PysMod``.
+
+Settings that change behaviour, and are therefore set explicitly here:
+
+- ``__settings__['mode_substitute_assignment_rules']``: False (default) runs the
+  rules as code before every rate evaluation (``Forcing_Function``); True
+  substitutes the rule formulas into the rate equations at load time instead.
+  It must be set before ``ModelLoad()``, so models are built with
+  ``autoload=False``.
+- ``mode_integrator``: models with rules switch to CVODE on load when assimulo
+  is installed; the simulation tests set CVODE explicitly.
+
+Not supported (so not tested):
+
+- Rate rules with LSODA: rate rules currently need assimulo/CVODE. (With
+  LSODA, ``_EvalODE`` writes the rate-rule derivatives into its input array,
+  so the output for a rate-rule variable is its derivative.)
+- ``State()`` on a model with rate rules.
+
+Known bugs (strict xfails until fixed):
+
+- Rule evaluation order (``InitialiseRules``): rules that other rules use are
+  not sorted by dependency. With ``a = b*2; b = c + 1; c = k3*3`` declared in
+  that order, the generated code runs ``b, c, a``, so ``b`` uses the old
+  ``c``. One evaluation of the rules gives a stale result; repeated
+  evaluation (steady state, simulation) hides it.
+- Substitute mode only replaces one level of nested rules: ``a`` becomes
+  ``(c + 1)*2``, but ``c`` is then never computed (the rules no longer run),
+  so the rate equation uses ``c``'s initial value.
+- CVODE extra output for assignment rules (``_update_assignment_rule_code``)
+  replaces every rule symbol in a rule formula with
+  ``data_sim.getSimData(<symbol>)``. Assignment-rule targets are not in the sim
+  data, so ``Simulate()`` raises ``IndexError`` with CVODE when one assignment
+  rule uses another.
+"""
+
+import textwrap
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+
+import pysces
+
+pytestmark = pytest.mark.model
+
+SUBSTITUTE = pytest.mark.parametrize(
+    'substitute', [False, True], ids=['rules-exec', 'rules-substituted']
+)
+
+
+def load(fstring, name='rules_model', substitute=False):
+    """Load a string model with an explicit assignment-rule mode."""
+    mod = pysces.model(
+        name, loader='string', fString=textwrap.dedent(fstring), autoload=False
+    )
+    mod.__settings__['mode_substitute_assignment_rules'] = substitute
+    mod.ModelLoad()
+    return mod
+
+
+# ---------------------------------------------------------------------------
+# Assignment rules
+# ---------------------------------------------------------------------------
+
+# Linear chain X0 -> S1 -> X2 with v1 = k1*X0*a, v2 = k2*S1 and the rule
+# a = 2*k3, so S1_ss = k1*X0*2*k3/k2.
+SINGLE_RULE = '''
+FIX: X0 X2
+R1:
+    X0 = S1
+    k1*X0*a
+R2:
+    S1 = X2
+    k2*S1
+
+!F a = 2*k3
+
+X0 = 1.0
+X2 = 0.0
+S1 = 1.0
+k1 = 1.0
+k2 = 2.0
+k3 = 1.5
+a = 0.0
+'''
+
+# Same chain with nested rules a = b*2, b = c + 1, c = k3*3 (declared
+# top-down), so a = 2*(3*k3 + 1) and S1_ss = k1*X0*a/k2.
+NESTED_RULES = '''
+FIX: X0 X2
+R1:
+    X0 = S1
+    k1*X0*a
+R2:
+    S1 = X2
+    k2*S1
+
+!F a = b*2
+!F b = c + 1
+!F c = k3*3
+
+X0 = 1.0
+X2 = 0.0
+S1 = 1.0
+k1 = 1.0
+k2 = 2.0
+k3 = 1.0
+a = 0.0
+b = 0.0
+c = 0.0
+'''
+
+
+def nested_a(k3):
+    return 2 * (3 * k3 + 1)
+
+
+class TestAssignmentRules:
+    @SUBSTITUTE
+    def test_rule_detected(self, substitute):
+        mod = load(SINGLE_RULE, substitute=substitute)
+        assert mod.__HAS_FORCED_FUNCS__
+        assert not mod.__HAS_RATE_RULES__
+        assert mod.__rules__['a']['type'] == 'assignment'
+
+    @SUBSTITUTE
+    def test_steady_state(self, substitute):
+        mod = load(SINGLE_RULE, substitute=substitute)
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.S1_ss, 1.0 * 1.0 * 2 * 1.5 / 2.0, rtol=1e-8)
+
+    @SUBSTITUTE
+    def test_parameter_change_propagates(self, substitute):
+        mod = load(SINGLE_RULE, substitute=substitute)
+        mod.k3 = 3.0
+        mod.doState()
+        assert_allclose(mod.S1_ss, 2 * 3.0 / 2.0, rtol=1e-8)
+
+    def test_rule_value_set_on_load(self):
+        # Only in exec mode: substitute mode does not evaluate the rule
+        # target as a model attribute.
+        mod = load(SINGLE_RULE)
+        assert_allclose(mod.a, 3.0)
+
+    def test_substitute_mode_leaves_target_alone(self):
+        mod = load(SINGLE_RULE, substitute=True)
+        assert mod.a == 0.0
+        assert 'k3' in mod.R1.formula
+
+    @pytest.mark.parametrize(
+        'substitute',
+        [
+            False,
+            pytest.param(
+                True,
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    reason='substitute mode expands nested rules one level only',
+                ),
+            ),
+        ],
+        ids=['rules-exec', 'rules-substituted'],
+    )
+    @pytest.mark.parametrize('k3', [1.0, 2.0])
+    def test_nested_rules_steady_state(self, substitute, k3):
+        mod = load(NESTED_RULES, substitute=substitute)
+        mod.k3 = k3
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.S1_ss, nested_a(k3) / 2.0, rtol=1e-8)
+
+    def test_nested_rules_on_load(self):
+        mod = load(NESTED_RULES)
+        assert_allclose([mod.a, mod.b, mod.c], [8.0, 4.0, 3.0])
+
+    @pytest.mark.xfail(
+        strict=True, reason='assignment rules are not sorted by dependency'
+    )
+    def test_nested_rules_single_evaluation(self):
+        mod = load(NESTED_RULES)
+        mod.k3 = 2.0
+        mod.Forcing_Function()  # runs the rules once, as before each v(s)
+        assert_allclose([mod.c, mod.b, mod.a], [6.0, 7.0, nested_a(2.0)])
+
+    def test_nested_rules_single_evaluation_bottom_up(self):
+        # Declared in dependency order the rules are evaluated correctly.
+        lines = NESTED_RULES.splitlines()
+        rules = [ln for ln in lines if ln.startswith('!F')]
+        others = [ln for ln in lines if not ln.startswith('!F')]
+        mod = load('\n'.join(others + rules[::-1]))
+        mod.k3 = 2.0
+        mod.Forcing_Function()
+        assert_allclose([mod.c, mod.b, mod.a], [6.0, 7.0, nested_a(2.0)])
+
+    @pytest.mark.cvode
+    def test_cvode_tracks_rule(self):
+        # cvode_track_assignment_rules (default True) adds the rule targets to
+        # the simulation's extra output.
+        mod = load(SINGLE_RULE)
+        assert mod.__settings__['cvode_track_assignment_rules']
+        mod.mode_integrator = 'CVODE'
+        mod.sim_end, mod.sim_points = 2.0, 5
+        mod.Simulate()
+        xdata, labels = mod.data_sim.getXData(lbls=True)
+        assert labels[1:] == mod._CVODE_extra_output == ['a']
+        assert_allclose(xdata[:, 1], 3.0)
+
+    @pytest.mark.cvode
+    @pytest.mark.xfail(
+        raises=IndexError,
+        strict=True,
+        reason='CVODE extra output looks up rule targets in the sim data',
+    )
+    def test_cvode_tracks_nested_rules(self):
+        mod = load(NESTED_RULES)
+        mod.mode_integrator = 'CVODE'
+        mod.sim_end, mod.sim_points = 2.0, 5
+        mod.Simulate()
+        xdata, labels = mod.data_sim.getXData(lbls=True)
+        assert set(labels[1:]) == {'a', 'b', 'c'}
+        assert_allclose(xdata[:, labels.index('a')], nested_a(1.0))
+
+
+# ---------------------------------------------------------------------------
+# Rate rules
+# ---------------------------------------------------------------------------
+
+# X0 -> S1 -> X2 with v1 = k1*X0, v2 = k2*S1, plus
+#   dp/dt = -kp*p        -> p(t) = p0*exp(-kp*t)
+#   dq/dt = R1()         -> q(t) = q0 + k1*X0*t (rate rules can use reactions)
+#   !F tot = S1 + p      (assignment rule using a rate-rule variable)
+RATE_RULES = '''
+FIX: X0 X2
+R1:
+    X0 = S1
+    k1*X0
+R2:
+    S1 = X2
+    k2*S1
+
+RateRule: p {-kp*p}
+RateRule: q {R1()}
+
+!F tot = S1 + p
+
+X0 = 1.0
+X2 = 0.0
+S1 = 0.0
+k1 = 1.0
+k2 = 0.5
+p = 2.0
+q = 1.0
+kp = 0.3
+tot = 0.0
+'''
+
+T_END, T_POINTS = 5.0, 11
+
+
+def rate_rule_expected(t):
+    s1 = (1.0 / 0.5) * (1 - np.exp(-0.5 * t))
+    p = 2.0 * np.exp(-0.3 * t)
+    q = 1.0 + 1.0 * t
+    return s1, p, q
+
+
+def simulate(mod):
+    mod.mode_integrator = 'CVODE'
+    mod.sim_start, mod.sim_end, mod.sim_points = 0.0, T_END, T_POINTS
+    mod.Simulate()
+    return mod.data_sim
+
+
+class TestRateRules:
+    """Rate rules are supported with CVODE (assimulo) only."""
+
+    def test_rate_rules_detected(self):
+        mod = load(RATE_RULES)
+        assert mod.__HAS_RATE_RULES__
+        assert sorted(mod.__rate_rules__) == ['p', 'q']
+        assert mod.p_init == 2.0 and mod.q_init == 1.0
+
+    @pytest.mark.cvode
+    def test_switches_to_cvode(self):
+        assert load(RATE_RULES).mode_integrator == 'CVODE'
+
+    @pytest.mark.cvode
+    def test_species(self):
+        data = simulate(load(RATE_RULES))
+        t = data.getTime()
+        assert_allclose(
+            data.getSpecies()[:, 1], rate_rule_expected(t)[0], rtol=1e-5, atol=1e-8
+        )
+
+    @pytest.mark.cvode
+    def test_rate_rule_values(self):
+        data = simulate(load(RATE_RULES))
+        t = data.getTime()
+        rules, labels = data.getRules(lbls=True)
+        _, p, q = rate_rule_expected(t)
+        assert_allclose(rules[:, labels.index('p')], p, rtol=1e-5)
+        assert_allclose(rules[:, labels.index('q')], q, rtol=1e-5)
+
+    @pytest.mark.cvode
+    def test_rate_rules_in_sim_labels(self):
+        data = simulate(load(RATE_RULES))
+        labels = data.getAllSimData(lbls=True)[1]
+        assert {'p', 'q'} <= set(labels)
+
+    def test_cvode_rhs_derivatives(self):
+        # _EvalODE_CVODE is the right-hand side CVODE integrates (full N, no
+        # moiety reduction), with the rate-rule variables appended.
+        mod = load(RATE_RULES)
+        s = np.array([1.0, 2.0, 1.0])  # S1, p, q
+        sdot = mod._EvalODE_CVODE(s.copy(), np.zeros(len(mod.reactions)))
+        # dS1/dt = k1*X0 - k2*S1, dp/dt = -kp*p, dq/dt = v1
+        assert_allclose(sdot, [1.0 - 0.5, -0.3 * 2.0, 1.0])
+
+    @pytest.mark.cvode
+    def test_cvode_tracks_rule_of_rate_rule(self):
+        data = simulate(load(RATE_RULES))
+        t = data.getTime()
+        s1, p, _ = rate_rule_expected(t)
+        xdata, labels = data.getXData(lbls=True)
+        assert_allclose(xdata[:, labels.index('tot')], s1 + p, rtol=1e-5, atol=1e-8)
+
+
+# ---------------------------------------------------------------------------
+# Functions (basic use in a rate equation is covered in test_model_load.py)
+# ---------------------------------------------------------------------------
+
+# v2 = twice_mm(V2, S1, K2) = 2*V2*S1/(K2 + S1); with v1 = 1 the steady state
+# solves 1 = 8*S1/(1 + S1), i.e. S1 = 1/7.
+FUNCTIONS = '''
+FIX: X0 X2
+Function: mm, V, s, K {
+V*s/(K + s)
+}
+Function: twice_mm, V, s, K {
+2*mm(V, s, K)
+}
+R1:
+    X0 = S1
+    k1*X0
+R2:
+    S1 = X2
+    twice_mm(V2, S1, K2)
+
+!F f_rule = mm(V2, S1, K2)
+
+X0 = 1.0
+X2 = 0.0
+S1 = 1.0
+k1 = 1.0
+V2 = 4.0
+K2 = 1.0
+f_rule = 0.0
+'''
+
+
+class TestFunctions:
+    def test_functions_are_callable(self):
+        mod = load(FUNCTIONS)
+        assert_allclose(mod.mm(4.0, 1.0, 1.0), 2.0)
+        assert_allclose(mod.mm(1.0, 3.0, 1.0), 0.75)
+
+    def test_nested_function(self):
+        mod = load(FUNCTIONS)
+        assert mod.twice_mm.functions == ['mm']
+        assert mod.twice_mm.mm is mod.mm
+        assert_allclose(mod.twice_mm(4.0, 1.0, 1.0), 4.0)
+
+    @SUBSTITUTE
+    def test_steady_state(self, substitute):
+        mod = load(FUNCTIONS, substitute=substitute)
+        assert_allclose(mod.R2(), 4.0)  # at S1 = 1
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.S1_ss, 1.0 / 7.0, rtol=1e-8)
+
+    def test_function_in_assignment_rule(self):
+        mod = load(FUNCTIONS)
+        mod.doState()
+        mod.S1 = mod.S1_ss
+        mod.Forcing_Function()
+        assert_allclose(mod.f_rule, 4.0 * (1 / 7) / (1 + 1 / 7), rtol=1e-8)
