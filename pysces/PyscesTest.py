@@ -20,10 +20,12 @@ __doc__ = """PySCeS test runner: runs the pytest suite in pysces/tests"""
 import os
 import shlex
 
-# test level -> pytest marker expression ('' = run everything)
+# test level -> pytest marker expression ('' = run everything). Tests that
+# need the Fortran extensions are marked 'external'; level 2 excludes them
+# explicitly, because a module-wide 'model' mark also applies to them.
 _LEVEL_MARKERS = {
     1: 'basic',
-    2: 'basic or model',
+    2: '(basic or model) and not external',
     3: 'basic or model or external',
     4: '',
 }
