@@ -4,13 +4,18 @@ Numeric reference (regression) tests on the three bundled test models
 steady state, elasticities, control coefficients and parameter scans.
 
 Ported from ``PyscesTest.PyscesExtendedTest`` and the NLEQ2 tests in
-``PyscesTest.PyscesExternalTest``. Reference values are unchanged; the
-elasticity/control-coefficient comparisons keep the original semantics
-(both sides rounded to 2 decimals before comparing).
+``PyscesTest.PyscesExternalTest``. Reference values are unchanged.
+
+Elasticities and control coefficients are compared with ``assert_allclose``
+(``MCA_RTOL``/``MCA_ATOL``). The old suite rounded both sides to 2 decimals.
+Measured on 2026-12-02 (HYBRD and NLEQ2), the results differ from the
+references by at most 1e-8 relative, mostly because some references are stored
+with 8 decimals; entries whose reference is 0 are exactly 0. ``MCA_ATOL`` only
+covers those zero entries.
 """
 
 import pytest
-from numpy import array, linspace, round as np_round
+from numpy import array, linspace
 from numpy.testing import assert_allclose, assert_array_almost_equal
 
 import pysces
@@ -31,6 +36,10 @@ SOLVERS = [
         ],
     ),
 ]
+
+# elasticities and control coefficients, see the module docstring
+MCA_RTOL = 1e-6
+MCA_ATOL = 1e-12
 
 # parameter scans: (scan_in, scan_out, scan range)
 SCAN_SETUP = {
@@ -214,13 +223,6 @@ SCAN = {
 # ---------------------------------------------------------------------------
 
 
-def _assert_rounded_equal(actual, expected, decimals=2):
-    """Compare after rounding both sides, as the original unittest suite did."""
-    assert_array_almost_equal(
-        np_round(array(expected), decimals), np_round(actual, decimals).ravel()
-    )
-
-
 @pytest.mark.parametrize('solver', SOLVERS)
 @pytest.mark.parametrize('name', MODELS)
 def test_state_species(request, name, solver):
@@ -247,7 +249,9 @@ def test_elasticities(request, name):
     mod = request.getfixturevalue(name)
     mod.State()
     mod.EvalEvar()
-    _assert_rounded_equal(mod.elas_var, ELAS_VAR[name])
+    assert_allclose(
+        array(mod.elas_var).ravel(), ELAS_VAR[name], rtol=MCA_RTOL, atol=MCA_ATOL
+    )
 
 
 @pytest.mark.model
@@ -257,7 +261,9 @@ def test_control_coefficients(request, name):
     mod.State()
     mod.EvalEvar()
     mod.EvalCC()
-    _assert_rounded_equal(mod.cc_all, CC_ALL[name])
+    assert_allclose(
+        array(mod.cc_all).ravel(), CC_ALL[name], rtol=MCA_RTOL, atol=MCA_ATOL
+    )
 
 
 @pytest.mark.model
