@@ -149,23 +149,37 @@ class TestIntegrators:
 # ---------------------------------------------------------------------------
 
 
+@INTEGRATORS
 class TestTimeGrid:
-    def test_start_time(self, chain):
+    """Time grid handling, with both integrators."""
+
+    def test_start_time(self, chain, integrator, request):
         # the initial values apply at sim_start
-        simulate(chain, start=2.0, end=6.0, points=5)
+        if integrator == 'CVODE':
+            request.applymarker(
+                pytest.mark.xfail(
+                    strict=True,
+                    reason='CVODE ignores sim_start (EventsProblem t0 not set)',
+                )
+            )
+        simulate(chain, start=2.0, end=6.0, points=5, integrator=integrator)
         t = chain.data_sim.getTime()
         assert_allclose(t, [2.0, 3.0, 4.0, 5.0, 6.0])
         assert_allclose(
             chain.data_sim.getSpecies()[:, 1], s1_exact(t, t0=2.0), rtol=1e-5
         )
 
-    def test_do_sim(self, chain):
+    def test_do_sim(self, chain, integrator):
+        chain.mode_integrator = integrator
         quiet(chain.doSim, end=3.0, points=7)
-        assert_allclose(chain.data_sim.getTime(), np.linspace(0, 3, 7))
+        t = chain.data_sim.getTime()
+        assert_allclose(t, np.linspace(0, 3, 7))
         assert (chain.sim_end, chain.sim_points) == (3.0, 7)
+        assert_allclose(chain.data_sim.getSpecies()[:, 1], s1_exact(t), rtol=1e-5)
 
-    def test_user_time_without_zero(self, chain):
+    def test_user_time_without_zero(self, chain, integrator):
         # a zero time point is added for the integration and removed again
+        chain.mode_integrator = integrator
         chain.sim_time = np.array([1.0, 2.0, 5.0])
         quiet(chain.Simulate, userinit=1)
         t = chain.data_sim.getTime()
@@ -174,23 +188,27 @@ class TestTimeGrid:
         assert_allclose(chain.data_sim.getSpecies()[:, 1], s1_exact(t), rtol=1e-5)
         assert chain.data_sim.getRates().shape == (3, 2 + 1)
 
-    def test_user_time_with_zero(self, chain):
+    def test_user_time_with_zero(self, chain, integrator):
+        chain.mode_integrator = integrator
         chain.sim_time = np.array([0.0, 0.5, 4.0])
         quiet(chain.Simulate, userinit=1)
         t = chain.data_sim.getTime()
         assert_allclose(t, [0.0, 0.5, 4.0])
         assert_allclose(chain.data_sim.getSpecies()[:, 1], s1_exact(t), rtol=1e-5)
 
-    def test_user_initial_values(self, chain):
+    def test_user_initial_values(self, chain, integrator):
+        chain.mode_integrator = integrator
         chain.sim_time = np.array([0.0, 1.0, 2.0])
         chain.__inspec__ = np.array([3.0])
         quiet(chain.Simulate, userinit=2)
         t = chain.data_sim.getTime()
+        assert_allclose(t, [0.0, 1.0, 2.0])
         assert_allclose(
             chain.data_sim.getSpecies()[:, 1], s1_exact(t, s0=3.0), rtol=1e-5
         )
 
-    def test_user_initial_values_wrong_length(self, chain):
+    def test_user_initial_values_wrong_length(self, chain, integrator):
+        chain.mode_integrator = integrator
         chain.sim_time = np.array([0.0, 1.0])
         chain.__inspec__ = np.array([3.0, 4.0])
         out = quiet(chain.Simulate, userinit=2)
@@ -200,8 +218,8 @@ class TestTimeGrid:
     @pytest.mark.xfail(
         raises=TypeError, strict=True, reason='sim_points is reset to a float'
     )
-    def test_single_point(self, chain):
-        out = simulate(chain, points=1)
+    def test_single_point(self, chain, integrator):
+        out = simulate(chain, points=1, integrator=integrator)
         assert 'minimum of 2 points' in out
         assert len(chain.data_sim.getTime()) == 2
 
