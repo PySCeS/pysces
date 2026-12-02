@@ -243,10 +243,12 @@ def test_state_flux(request, name, solver):
     assert_array_almost_equal(mod.state_flux, STATE_FLUX[name])
 
 
-@pytest.mark.model
+@pytest.mark.parametrize('solver', SOLVERS)
 @pytest.mark.parametrize('name', MODELS)
-def test_elasticities(request, name):
+def test_elasticities(request, name, solver):
     mod = request.getfixturevalue(name)
+    if solver is not None:
+        mod.mode_solver = solver
     mod.State()
     mod.EvalEvar()
     assert_allclose(
@@ -254,10 +256,12 @@ def test_elasticities(request, name):
     )
 
 
-@pytest.mark.model
+@pytest.mark.parametrize('solver', SOLVERS)
 @pytest.mark.parametrize('name', MODELS)
-def test_control_coefficients(request, name):
+def test_control_coefficients(request, name, solver):
     mod = request.getfixturevalue(name)
+    if solver is not None:
+        mod.mode_solver = solver
     mod.State()
     mod.EvalEvar()
     mod.EvalCC()
