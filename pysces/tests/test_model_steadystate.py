@@ -278,7 +278,9 @@ class TestSolverSelection:
     @pytest.mark.xfail(strict=True, reason='bare list.index ValueError')
     def test_invalid_solver_with_fallback(self, branch1):
         branch1.mode_solver = 'FOO'
-        with pytest.raises((AssertionError, ValueError), match='FOO'):
+        # match the message of the no-fallback path; Python < 3.14 also puts
+        # 'FOO' into the bare list.index ValueError
+        with pytest.raises((AssertionError, ValueError), match='FOO is not a valid'):
             state(branch1)
 
 
