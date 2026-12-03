@@ -179,6 +179,9 @@ class TestEventParsing:
         with pytest.raises(ValueError, match='invalid event syntax'):
             load(chain('Event: ev1, _TIME_ >= 2.0, 1.0, 2.0 { p = 1.0 }'))
 
+    # without assimulo the events are dropped at load time, see
+    # TestIntegratorSelection.test_without_assimulo_events_are_ignored
+    @pytest.mark.cvode
     def test_initialise_events(self):
         mod = load(
             chain(
