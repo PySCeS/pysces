@@ -1,0 +1,78 @@
+name: Tests
+
+# Fast test run on every push (Linux only). The full release matrix
+# (wheels on Linux/Windows/macOS) runs in cibuildwheel.yml on PRs.
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'CITATION.cff'
+  pull_request:
+    branches:
+      - development
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'CITATION.cff'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.15']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install gfortran
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran
+          gfortran --version
+
+      - name: Build and install PySCeS
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -v .
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install pytest pandas python-libsbml
+          # assimulo-testing (a beta that provides the assimulo module) only
+          # has wheels up to cp314; CVODE tests are skipped on newer Pythons.
+          if [ "${{ matrix.python-version }}" = "3.12" ]; then
+            python -m pip install "assimulo-testing==3.9.0b2"
+          fi
+
+      - name: Check optional dependencies
+        # Fail here, rather than let the SBML/CVODE tests skip silently.
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import pandas; print('pandas', pandas.__version__)"
+          python -c "import libsbml; print('libsbml', libsbml.getLibSBMLDottedVersion())"
+          if [ "${{ matrix.python-version }}" = "3.12" ]; then
+            python -c "import assimulo; print('assimulo', assimulo.__version__)"
+          fi
+          python -c "import pysces; print(pysces.__file__); assert pysces.nleq2_switch and pysces.pitcon_switch, 'NLEQ2/PITCON not built'"
+
+      - name: Run tests
+        # Run from outside the source tree so the installed package is tested.
+        working-directory: ${{ runner.temp }}
+        run: python -c "import pysces; pysces.test(4)"
