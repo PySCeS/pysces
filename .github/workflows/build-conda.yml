@@ -31,14 +31,21 @@ jobs:
 
       - name: (windows) Disable Visual Studio
         if: matrix.os == 'windows-latest'
+        # Remove vcvarsall.bat of whatever Visual Studio version the image has, so
+        # meson cannot pick MSVC and uses conda's gcc/gfortran instead.
         run: |
-          del "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat"
+          $files = Get-ChildItem "C:\Program Files*\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvarsall.bat"
+          if (-not $files) { Write-Output "::warning::no vcvarsall.bat found" }
+          $files | ForEach-Object { Write-Output "Removing $($_.FullName)"; Remove-Item $_.FullName }
 
+      # conda-build must be installed in base for `conda build` to be found,
+      # so activate base instead of the action's default `test` env.
       - name: Setup miniforge
         uses: conda-incubator/setup-miniconda@v4
         with:
           miniforge-version: latest
-          python-version: 3.13
+          activate-environment: ""
+          auto-activate: true
           channels: conda-forge
 
       - name: Prepare conda environment
