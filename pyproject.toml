@@ -128,11 +128,5 @@ manylinux-x86_64-image = "manylinux_2_28"
 [tool.cibuildwheel.macos.environment]
 MACOSX_DEPLOYMENT_TARGET = "15.0"
 
-# The arm64 wheels are built on macos-latest (macOS 26), whose Homebrew
-# gfortran runtime (bundled by delocate) needs macOS 16.0, i.e. macOS 26.
-[[tool.cibuildwheel.overrides]]
-select = "*-macosx_arm64"
-environment = { MACOSX_DEPLOYMENT_TARGET = "16.0" }
-
 [tool.cibuildwheel.windows.environment]
 PATH = "c:\\\\rtools40\\\\ucrt64\\\\bin;c:\\\\rtools40\\\\usr\\\\bin;$PATH"

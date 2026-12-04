@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, windows-11-arm, macos-15-intel, macos-latest]
+        os: [ubuntu-latest, windows-latest, windows-11-arm, macos-15-intel, macos-15]
 
     steps:
       - uses: actions/checkout@v7
@@ -62,8 +62,10 @@ jobs:
           which gfortran
           gfortran --version
 
-      - name: (macos-latest) Ensure gfortran is in path
-        if: matrix.os == 'macos-latest'
+      # arm64 stays on macos-15: the macOS 26 image's toolchain and Homebrew
+      # gfortran runtime need macOS 26, which would break MACOSX_DEPLOYMENT_TARGET 15.0.
+      - name: (macos-15) Ensure gfortran is in path
+        if: matrix.os == 'macos-15'
         run: |
           sudo ln -s /opt/homebrew/bin/gfortran-13 /opt/homebrew/bin/gfortran
           which gfortran
