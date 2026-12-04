@@ -16,7 +16,7 @@ jobs:
 
     name: Build Anaconda packages on ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: (windows) Disable Visual Studio
         if: matrix.os == 'windows-latest'
@@ -24,7 +24,7 @@ jobs:
           del "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat"
 
       - name: Setup miniforge
-        uses: conda-incubator/setup-miniconda@v3
+        uses: conda-incubator/setup-miniconda@v4
         with:
           miniforge-version: latest
           python-version: 3.13
@@ -42,7 +42,7 @@ jobs:
         shell: bash -el {0}
         run: conda build --no-anaconda-upload --output-folder ./build_output ./packaging/conda
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: build_outputs-${{ matrix.os }}
           path: ./build_output/*/pysces*.*

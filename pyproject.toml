@@ -104,12 +104,22 @@ omit = [
 skip_empty = true
 
 [tool.cibuildwheel]
-build = "cp314-* cp313-* cp312-* cp311-*"
+build = "cp315-* cp314-* cp313-* cp312-*"
 archs = "auto64"
 skip = "*musllinux*"
 build-verbosity = "3"
-test-command = "python -s -c \"import pysces; pysces.test(3)\""
-test-requires = ["pytest"]
+# Full suite. Importing libsbml first makes a missing libsbml fail the run
+# instead of silently skipping the SBML tests.
+test-command = "python -s -c \"import libsbml, pysces; pysces.test(4)\""
+test-requires = [
+	"pytest",
+	"pandas",
+	"python-libsbml",
+	# assimulo-testing (a beta that provides the assimulo module) only has wheels
+	# for cp311-cp314 on Linux x86_64 and Windows amd64; elsewhere the CVODE
+	# tests are skipped.
+	"assimulo-testing==3.9.0b2; python_version < '3.15' and ((platform_system == 'Linux' and platform_machine == 'x86_64') or (platform_system == 'Windows' and platform_machine == 'AMD64'))",
+]
 build-frontend="pip"
 
 [tool.cibuildwheel.linux]
