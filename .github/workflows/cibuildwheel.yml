@@ -42,6 +42,14 @@ jobs:
           Invoke-WebRequest https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-woa64.msi -UseBasicParsing -OutFile LLVM-woa64.msi
           Start-Process -FilePath msiexec.exe -ArgumentList "/i", "LLVM-woa64.msi", "/quiet", "/norestart" -Wait
           & "C:\Program Files\LLVM\bin\flang-new.exe" --version
+          # Meson links the mixed C/Fortran extensions with lld-link directly,
+          # which (unlike the flang-new driver) does not know where the flang
+          # runtime library lives; lld-link reads extra options from LINK.
+          $rtlib = Get-ChildItem "C:\Program Files\LLVM\lib" -Recurse -Filter flang_rt.runtime.dynamic.lib | Select-Object -First 1
+          if (-not $rtlib) { throw "flang_rt.runtime.dynamic.lib not found under C:\Program Files\LLVM\lib" }
+          echo "flang runtime library: $($rtlib.FullName)"
+          Get-ChildItem "C:\Program Files\LLVM\bin" -Filter "flang_rt*.dll" | ForEach-Object { echo "flang runtime DLL: $($_.FullName)" }
+          echo "LINK=/LIBPATH:`"$($rtlib.DirectoryName)`"" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           echo "CC=clang-cl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "FC=flang-new" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
