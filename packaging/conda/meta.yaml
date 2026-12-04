@@ -36,17 +36,18 @@ requirements:
     - matplotlib
     - ipyparallel
     - dill
-    - python-libsbml  # [not arm64]
+    - python-libsbml
     - assimulo
     - numdifftools
 
 test:
   requires:
     - pytest
+    - pandas
   imports:
     - pysces
   commands:
-    - python -s -c "import pysces; pysces.test(3)"
+    - python -s -c "import pysces; pysces.test(4)"
 
 about:
   home: http://pysces.github.io
