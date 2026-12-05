@@ -35,7 +35,7 @@ import sys, os
 import dill as pickle
 
 flush = sys.stdout.flush
-from time import sleep, time
+from time import time
 import subprocess
 
 try:
@@ -217,11 +217,10 @@ class ParScanner(Scanner):
             print("\nPARALLEL COMPUTATION\n--------------------")
             flush()
             self.scanT.normal_timer('RUN')
-            while self.lv.queue_status()['unassigned'] > 0:
-                sleep(5)
-                print('Tasks to go... ', self.lv.queue_status()['unassigned'])
-            # wait until all tasks are completed
-            self.lv.wait()
+            # wait until all tasks are completed, reporting progress at most every 5 s
+            while not self.lv.wait(arl, timeout=5):
+                print('Tasks to go... ', [ar.ready() for ar in arl].count(False))
+                flush()
             flush()
             print("\nGATHER RESULT\n-------------")
             flush()
