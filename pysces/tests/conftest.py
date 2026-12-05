@@ -13,6 +13,11 @@ known when the suite runs from an installed wheel via ``pysces.test()``):
   automatically if missing)
 - ``slow``     long-running tests
 
+Timeout: with pytest-timeout installed, every test gets a default limit of
+``TEST_TIMEOUT`` seconds, so a hung test (e.g. a parallel scan subprocess
+or ipcluster that never returns) fails with a traceback instead of blocking
+the run. An explicit ``--timeout`` (or a ``timeout`` ini option) overrides it.
+
 Isolation: every test runs with ``pysces`` model/output directories pointed at
 temporary directories, so tests do not read or write the user's ``~/Pysces``.
 (Note: ``import pysces`` itself still regenerates ``~/Pysces/infix_tabmodule.py``
@@ -49,6 +54,10 @@ _OPTIONAL_MODULES = {
     ),
 }
 
+# default per-test limit (seconds) when pytest-timeout is installed; generous,
+# to allow for slow CI runners (it includes fixture setup, e.g. a cluster start)
+TEST_TIMEOUT = 300
+
 TEST_MODEL_SRC = os.path.join(os.path.dirname(pysces.__file__), 'pscmodels')
 
 
@@ -58,7 +67,12 @@ def pytest_configure(config):
 
 
 def pytest_collection_modifyitems(config, items):
-    """Skip tests whose optional dependency is not installed."""
+    """Set the default timeout; skip tests whose optional dependency is missing."""
+    if config.pluginmanager.hasplugin('timeout') and not (
+        config.getoption('timeout', None) or config.getini('timeout')
+    ):
+        for item in items:
+            item.add_marker(pytest.mark.timeout(TEST_TIMEOUT))
     missing = {
         marker: reason
         for marker, (modules, reason) in _OPTIONAL_MODULES.items()

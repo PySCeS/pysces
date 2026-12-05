@@ -54,7 +54,7 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          python -m pip install pytest pandas python-libsbml
+          python -m pip install pytest pytest-timeout pandas python-libsbml
           # assimulo-testing (a beta that provides the assimulo module) only
           # has wheels up to cp314; CVODE tests are skipped on newer Pythons.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then

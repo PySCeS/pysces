@@ -59,13 +59,14 @@ classifiers=[
 parscan = ['ipyparallel', 'multiprocess']
 cvode = ['assimulo']
 sbml = ['python_libsbml']
-test = ['pytest']
+test = ['pytest', 'pytest-timeout']
 all = [
 	'ipyparallel',
 	'multiprocess',
 	'assimulo',
 	'python_libsbml',
-	'pytest'
+	'pytest',
+	'pytest-timeout',
 ]
 
 [project.urls]
@@ -114,6 +115,7 @@ build-verbosity = "3"
 test-command = "python -s -c \"import libsbml, pysces; pysces.test(4)\""
 test-requires = [
 	"pytest",
+	"pytest-timeout",
 	"pandas",
 	"python-libsbml",
 	# assimulo-testing (a beta that provides the assimulo module) only has wheels
