@@ -85,6 +85,7 @@ markers = [
 	"external: tests needing the Fortran NLEQ2/PITCON extensions (level 3)",
 	"sbml: tests needing python-libsbml (skipped if not installed)",
 	"cvode: tests needing assimulo/CVODE (skipped if not installed)",
+	"parscan: tests needing ipyparallel and multiprocess (skipped if not installed)",
 	"slow: long-running tests",
 ]
 filterwarnings = [

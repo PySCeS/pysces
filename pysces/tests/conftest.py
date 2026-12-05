@@ -9,6 +9,8 @@ known when the suite runs from an installed wheel via ``pysces.test()``):
 - ``external`` Fortran extensions NLEQ2/PITCON (old level 3)
 - ``sbml``     needs python-libsbml (skipped automatically if missing)
 - ``cvode``    needs assimulo (skipped automatically if missing)
+- ``parscan``  needs ipyparallel and multiprocess for ``ParScanner`` (skipped
+  automatically if missing)
 - ``slow``     long-running tests
 
 Isolation: every test runs with ``pysces`` model/output directories pointed at
@@ -33,13 +35,18 @@ MARKERS = {
     'external': 'tests needing the Fortran NLEQ2/PITCON extensions (level 3)',
     'sbml': 'tests needing python-libsbml (skipped if not installed)',
     'cvode': 'tests needing assimulo/CVODE (skipped if not installed)',
+    'parscan': 'tests needing ipyparallel and multiprocess (skipped if not installed)',
     'slow': 'long-running tests',
 }
 
-# marker -> (importable module, reason) for automatic skipping
+# marker -> (importable modules, reason) for automatic skipping
 _OPTIONAL_MODULES = {
-    'sbml': ('libsbml', 'python-libsbml is not installed'),
-    'cvode': ('assimulo', 'assimulo is not installed'),
+    'sbml': (('libsbml',), 'python-libsbml is not installed'),
+    'cvode': (('assimulo',), 'assimulo is not installed'),
+    'parscan': (
+        ('ipyparallel', 'multiprocess'),
+        'ipyparallel and/or multiprocess are not installed',
+    ),
 }
 
 TEST_MODEL_SRC = os.path.join(os.path.dirname(pysces.__file__), 'pscmodels')
@@ -54,8 +61,8 @@ def pytest_collection_modifyitems(config, items):
     """Skip tests whose optional dependency is not installed."""
     missing = {
         marker: reason
-        for marker, (module, reason) in _OPTIONAL_MODULES.items()
-        if importlib.util.find_spec(module) is None
+        for marker, (modules, reason) in _OPTIONAL_MODULES.items()
+        if any(importlib.util.find_spec(m) is None for m in modules)
     }
     if not missing:
         return
@@ -145,9 +152,7 @@ def string_model():
     """
 
     def _make(fstring, name='string_model'):
-        return pysces.model(
-            name, loader='string', fString=textwrap.dedent(fstring)
-        )
+        return pysces.model(name, loader='string', fString=textwrap.dedent(fstring))
 
     return _make
 
