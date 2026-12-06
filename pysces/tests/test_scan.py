@@ -300,9 +300,12 @@ class TestUserOutput:
 # Points without a steady state
 # ---------------------------------------------------------------------------
 
-# k1 x V grid: no steady state where k1 >= V
-BAD_GRID = dict(k1=(0.5, 3.0, 6), V=(2.0, 4.0, 3))
-BAD_POINTS = [[2.0, 2.0], [2.5, 2.0], [3.0, 2.0], [3.0, 3.0]]
+# k1 x V grid: no steady state where k1 > V. No point lies on k1 = V: there
+# dS1/dt only tends to 0 as S1 grows without bound, and whether a solver
+# accepts a huge S1 as a steady state depends on the platform (it did on
+# macOS/Windows arm64). At the bad points dS1/dt >= k1 - V >= 0.25.
+BAD_GRID = dict(k1=(0.5, 3.0, 6), V=(1.75, 3.75, 3))
+BAD_POINTS = [[2.0, 1.75], [2.5, 1.75], [3.0, 1.75], [3.0, 2.75]]
 BAD_ROWS = [3, 4, 5, 11]
 
 

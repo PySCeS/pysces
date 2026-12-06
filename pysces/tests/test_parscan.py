@@ -110,7 +110,7 @@ def check_good_rows(scn, outputs=('J_R1', 'S1_ss')):
 
 
 EXPECTED_GRID = [
-    (k1, V) for V in (2.0, 3.0, 4.0) for k1 in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)
+    (k1, V) for V in (1.75, 2.75, 3.75) for k1 in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)
 ]
 
 ANALYSIS_OUTPUTS = {
