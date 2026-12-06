@@ -10,7 +10,7 @@ known when the suite runs from an installed wheel via ``pysces.test()``):
 - ``sbml``     needs python-libsbml (skipped automatically if missing)
 - ``cvode``    needs assimulo (skipped automatically if missing)
 - ``parscan``  needs ipyparallel and multiprocess for ``ParScanner`` (skipped
-  automatically if missing)
+  automatically if missing, or on Python 3.15 with dill <= 0.4.1)
 - ``slow``     long-running tests
 
 Timeout: with pytest-timeout installed, every test gets a default limit of
@@ -54,6 +54,30 @@ _OPTIONAL_MODULES = {
     ),
 }
 
+
+def _dill_too_old():
+    """Reason to skip the parscan tests if dill can't pickle the model, else None.
+
+    ParScanner pickles the model with dill. dill <= 0.4.1 reads
+    ``code.co_lnotab``, which Python 3.15 removed (fixed in dill's main
+    branch, not yet released as of 2026-12). The tests run again on their own
+    once a newer dill is installed.
+    """
+    import sys
+    from importlib.metadata import PackageNotFoundError, version
+
+    if sys.version_info < (3, 15):
+        return None
+    try:
+        dill_version = version('dill')
+    except PackageNotFoundError:
+        return None  # then multiprocess is missing too, and the tests skip anyway
+    release = tuple(int(p) for p in dill_version.split('.')[:3] if p.isdigit())
+    if release <= (0, 4, 1):
+        return f'dill {dill_version} does not support Python 3.15 (co_lnotab removed)'
+    return None
+
+
 # default per-test limit (seconds) when pytest-timeout is installed; generous,
 # to allow for slow CI runners (it includes fixture setup, e.g. a cluster start)
 TEST_TIMEOUT = 300
@@ -78,6 +102,8 @@ def pytest_collection_modifyitems(config, items):
         for marker, (modules, reason) in _OPTIONAL_MODULES.items()
         if any(importlib.util.find_spec(m) is None for m in modules)
     }
+    if 'parscan' not in missing and (reason := _dill_too_old()):
+        missing['parscan'] = reason
     if not missing:
         return
     for item in items:
