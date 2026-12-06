@@ -110,14 +110,20 @@ build = "cp315-* cp314-* cp313-* cp312-*"
 archs = "auto64"
 skip = "*musllinux*"
 build-verbosity = "3"
-# Full suite. Importing libsbml first makes a missing libsbml fail the run
-# instead of silently skipping the SBML tests.
-test-command = "python -s -c \"import libsbml, pysces; pysces.test(4)\""
+# Full suite except the slow tests (only the ParScanner ipcluster tests, which
+# start a cluster; they run in tests.yml). The multiproc ParScanner tests check
+# the spawn start method on Windows/macOS and the installed _multicorescan.py.
+# Importing libsbml and multiprocess first makes a missing package fail the run
+# instead of silently skipping the SBML/parscan tests.
+test-command = "python -s -c \"import libsbml, multiprocess, pysces; pysces.test(4, args=['-m', 'not slow'])\""
 test-requires = [
 	"pytest",
 	"pytest-timeout",
 	"pandas",
 	"python-libsbml",
+	# The parscan marker needs both, although only multiproc tests run here.
+	"ipyparallel",
+	"multiprocess",
 	# assimulo-testing (a beta that provides the assimulo module) only has wheels
 	# for cp311-cp314 on Linux x86_64 and Windows amd64; elsewhere the CVODE
 	# tests are skipped.

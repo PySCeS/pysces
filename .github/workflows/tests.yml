@@ -54,7 +54,7 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          python -m pip install pytest pytest-timeout pandas python-libsbml
+          python -m pip install pytest pytest-timeout pandas python-libsbml ipyparallel multiprocess
           # assimulo-testing (a beta that provides the assimulo module) only
           # has wheels up to cp314; CVODE tests are skipped on newer Pythons.
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
@@ -67,6 +67,7 @@ jobs:
         run: |
           python -c "import pandas; print('pandas', pandas.__version__)"
           python -c "import libsbml; print('libsbml', libsbml.getLibSBMLDottedVersion())"
+          python -c "import ipyparallel, multiprocess; print('ipyparallel', ipyparallel.__version__, 'multiprocess', multiprocess.__version__)"
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
             python -c "import assimulo; print('assimulo', assimulo.__version__)"
           fi
