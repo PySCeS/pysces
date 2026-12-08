@@ -34,6 +34,10 @@ Known bugs (strict xfails until fixed):
   ``data_sim.getSimData(<symbol>)``. Assignment-rule targets are not in the sim
   data, so ``Simulate()`` raises ``IndexError`` with CVODE when one assignment
   rule uses another.
+- An assignment rule that fails to evaluate on load (e.g. an unknown function)
+  only prints ``Assignment rule error (disabling all rules)``; the targets
+  keep their initial values and ``State()`` converges to a wrong steady state.
+  User decision 2026-12-08: it should be a load error naming the problem.
 - Initial assignments (``!I``) run in file order, not by dependency
   (``topolgical_sort`` in ``ReloadInitFunc`` is unfinished): with
   ``!I k5 = k3*2`` before ``!I k3 = k2 + 5``, ``k5`` uses the old ``k3``
@@ -149,6 +153,15 @@ class TestAssignmentRules:
         # target as a model attribute.
         mod = load(SINGLE_RULE)
         assert_allclose(mod.a, 3.0)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason='a failing rule only warns (disabling all rules), '
+        'the model then runs on with wrong values',
+    )
+    def test_failing_rule_is_a_load_error(self):
+        with pytest.raises((ValueError, RuntimeError, AssertionError), match='foo'):
+            load(SINGLE_RULE.replace('!F a = 2*k3', '!F a = foo(k3)'))
 
     def test_substitute_mode_leaves_target_alone(self):
         mod = load(SINGLE_RULE, substitute=True)
