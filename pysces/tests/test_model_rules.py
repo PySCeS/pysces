@@ -34,6 +34,10 @@ Known bugs (strict xfails until fixed):
   ``data_sim.getSimData(<symbol>)``. Assignment-rule targets are not in the sim
   data, so ``Simulate()`` raises ``IndexError`` with CVODE when one assignment
   rule uses another.
+- Initial assignments (``!I``) run in file order, not by dependency
+  (``topolgical_sort`` in ``ReloadInitFunc`` is unfinished): with
+  ``!I k5 = k3*2`` before ``!I k3 = k2 + 5``, ``k5`` uses the old ``k3``
+  (user decision 2026-12-08: should be sorted).
 """
 
 import textwrap
@@ -388,3 +392,62 @@ class TestFunctions:
         mod.S1 = mod.S1_ss
         mod.Forcing_Function()
         assert_allclose(mod.f_rule, 4.0 * (1 / 7) / (1 + 1 / 7), rtol=1e-8)
+
+
+# ---------------------------------------------------------------------------
+# Initial assignments
+# ---------------------------------------------------------------------------
+
+# Initial assignments (``!I``) are evaluated once when the model loads, and
+# again by ``ReloadInitFunc()``. The target must also be initialised normally.
+INITIAL_ASSIGNMENTS = '''
+FIX: X0 X2
+R1:
+    X0 = S1
+    k1*X0
+R2:
+    S1 = X2
+    k3*S1
+
+!I k3 = k2 + 5
+!I k4 = k2*2
+
+X0 = 1.0
+X2 = 0.0
+S1 = 1.0
+k1 = 1.0
+k2 = 2.0
+k3 = 0.0
+k4 = 0.0
+'''
+
+# k5 uses k3, but is declared first.
+CHAINED_INITIAL_ASSIGNMENTS = INITIAL_ASSIGNMENTS.replace(
+    '!I k3 = k2 + 5', '!I k5 = k3*2\n!I k3 = k2 + 5'
+).replace('k4 = 0.0', 'k4 = 0.0\nk5 = 0.0')
+
+
+class TestInitialAssignments:
+    def test_evaluated_on_load(self):
+        mod = load(INITIAL_ASSIGNMENTS)
+        assert mod.k3 == 7.0
+        assert mod.k4 == 4.0
+        assert_allclose(mod.R2(), 7.0)
+
+    def test_reload_init_func(self):
+        mod = load(INITIAL_ASSIGNMENTS)
+        mod.k2 = 10.0
+        assert mod.k3 == 7.0  # not a rule: no automatic update
+        mod.ReloadInitFunc()
+        assert mod.k3 == 15.0
+        assert mod.k4 == 20.0
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason='initial assignments are not sorted by dependency '
+        '(topolgical_sort in ReloadInitFunc is unfinished)',
+    )
+    def test_chained_in_any_order(self):
+        mod = load(CHAINED_INITIAL_ASSIGNMENTS)
+        assert mod.k3 == 7.0
+        assert mod.k5 == 14.0
