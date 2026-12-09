@@ -408,6 +408,114 @@ class TestFunctions:
 
 
 # ---------------------------------------------------------------------------
+# Piecewise
+# ---------------------------------------------------------------------------
+
+# v1 = k1*X0*pw = pw and v2 = k2*S1 = S1, so S1_ss = pw: the steady state
+# equals the piece whose condition holds at the steady state itself.
+PIECEWISE = '''
+FIX: X0 X2
+R1:
+    X0 = S1
+    {rate}
+R2:
+    S1 = X2
+    k2*S1
+{rule}
+X0 = 1.0
+X2 = 0.0
+S1 = 0.1
+k1 = 1.0
+k2 = 1.0
+thr = 1.0
+pw = 1.0
+'''
+
+
+def piecewise_model(rule, substitute=False):
+    fstring = PIECEWISE.format(rate='k1*X0*pw', rule=f'!F pw = {rule}')
+    return load(fstring, substitute=substitute)
+
+
+class TestPiecewise:
+    """``piecewise(<value>, <condition>, ..., [<otherwise>])`` in rules.
+
+    Known bugs (strict xfails), user decisions 2026-12-09:
+
+    - P1: a piecewise in a rate equation never works: the PSC parser renames
+      it to ``_piecewise_``, which the infix parser takes for an unknown
+      function, so every rate evaluation fails and ``State()`` reports a
+      steady state with zero fluxes.
+    - P2: conditions in prefix form (``gt``, ``lt``, ..., as libSBML writes
+      them) become ``operator.gt(...)``, but ``PyscesModel`` does not import
+      ``operator``: the rule fails and all rules are disabled.
+    - P3: with ``mode_substitute_assignment_rules`` the substituted rate
+      equation calls the next piecewise name (``__pw1__`` for ``__pw0__``),
+      so every rate evaluation fails and ``State()`` keeps the initial values.
+    - P4: without an otherwise value, when no condition holds the piecewise
+      is None and ``State()`` raises a TypeError. It should be a clear error
+      naming the piecewise.
+    """
+
+    @pytest.mark.parametrize(
+        'rule, value',
+        [
+            ('piecewise(2, S1 > thr, 3)', 2.0),
+            ('piecewise(2, S1 < thr, 3)', 3.0),
+            ('piecewise(0.5, S1 > 5, 2, S1 > thr, 3)', 2.0),
+            ('piecewise(2, and(S1 > thr, k1 > 0), 3)', 2.0),
+            ('piecewise(2, S1 > 0.05)', 2.0),
+        ],
+        ids=['first', 'otherwise', 'second-condition', 'and', 'no-otherwise'],
+    )
+    def test_steady_state(self, rule, value):
+        mod = piecewise_model(rule)
+        assert len(mod.piecewise_functions) == 1
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose([mod.S1_ss, mod.pw], value, rtol=1e-8)
+
+    def test_piecewise_object(self):
+        mod = piecewise_model('piecewise(2, S1 > thr, 3)')
+        (pw,) = mod.piecewise_functions
+        assert pw() == 3.0  # S1 = 0.1
+        mod.S1 = 1.5
+        assert pw() == 2.0
+
+    @pytest.mark.xfail(strict=True, reason='P1: piecewise in a rate equation')
+    def test_rate_equation(self):
+        fstring = PIECEWISE.format(rate='k1*X0*piecewise(2, gt(S1, thr), 3)', rule='')
+        mod = load(fstring)
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.S1_ss, 2.0, rtol=1e-8)
+
+    @pytest.mark.xfail(strict=True, reason='P2: operator not imported')
+    @pytest.mark.parametrize(
+        'rule, value',
+        [('piecewise(2, gt(S1, thr), 3)', 2.0), ('piecewise(2, lt(S1, thr), 3)', 3.0)],
+        ids=['gt', 'lt'],
+    )
+    def test_prefix_condition(self, rule, value):
+        mod = piecewise_model(rule)
+        mod.doState()
+        assert_allclose([mod.S1_ss, mod.pw], value, rtol=1e-8)
+
+    @pytest.mark.xfail(strict=True, reason='P3: substituted piecewise name')
+    def test_substituted(self):
+        mod = piecewise_model('piecewise(2, S1 > thr, 3)', substitute=True)
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.S1_ss, 2.0, rtol=1e-8)
+
+    @pytest.mark.xfail(strict=True, reason='P4: no otherwise gives None')
+    def test_no_condition_true(self):
+        with pytest.raises(Exception, match='otherwise'):
+            mod = piecewise_model('piecewise(2, S1 > thr)')
+            mod.doState()
+
+
+# ---------------------------------------------------------------------------
 # Initial assignments
 # ---------------------------------------------------------------------------
 
