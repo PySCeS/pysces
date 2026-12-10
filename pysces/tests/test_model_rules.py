@@ -38,6 +38,10 @@ Known bugs (strict xfails until fixed):
   only prints ``Assignment rule error (disabling all rules)``; the targets
   keep their initial values and ``State()`` converges to a wrong steady state.
   User decision 2026-12-08: it should be a load error naming the problem.
+- An assignment rule on a variable species that a reaction changes loads
+  without complaint, although the species is then set both by the rule and
+  by its ODE. User decision 2026-12-09: a load error naming the species (a
+  rule on a fixed/boundary species is fine; SBML has the same restriction).
 - Initial assignments (``!I``) run in file order, not by dependency
   (``topolgical_sort`` in ``ReloadInitFunc`` is unfinished): with
   ``!I k5 = k3*2`` before ``!I k3 = k2 + 5``, ``k5`` uses the old ``k3``
@@ -162,6 +166,23 @@ class TestAssignmentRules:
     def test_failing_rule_is_a_load_error(self):
         with pytest.raises((ValueError, RuntimeError, AssertionError), match='foo'):
             load(SINGLE_RULE.replace('!F a = 2*k3', '!F a = foo(k3)'))
+
+    @pytest.mark.xfail(
+        strict=True, reason='a rule on a variable species in a reaction loads'
+    )
+    def test_rule_on_reacting_variable_species_is_a_load_error(self):
+        fstring = SINGLE_RULE.replace('!F a = 2*k3', '!F S1 = 2*k3')
+        with pytest.raises((ValueError, RuntimeError, AssertionError), match='S1'):
+            load(fstring)
+
+    def test_rule_on_reacting_fixed_species(self):
+        """Allowed: a boundary species may be set by a rule."""
+        fstring = SINGLE_RULE.replace('!F a = 2*k3', '!F X0 = 2*k3')
+        mod = load(fstring.replace('a = 0.0', 'a = 1.0'))
+        mod.doState()
+        assert mod.__StateOK__
+        assert_allclose(mod.X0, 3.0)
+        assert_allclose(mod.S1_ss, 3.0 / 2.0, rtol=1e-8)
 
     def test_substitute_mode_leaves_target_alone(self):
         mod = load(SINGLE_RULE, substitute=True)

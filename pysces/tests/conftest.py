@@ -32,6 +32,7 @@ import importlib.util
 import pytest
 
 import pysces
+import pysces.PyscesInterfaces as _PyscesInterfaces
 import pysces.PyscesModel as _PyscesModel
 
 MARKERS = {
@@ -136,8 +137,12 @@ def isolate_pysces_dirs(tmp_path, monkeypatch, model_dir):
 
     ``PyscesModel`` binds ``MODEL_DIR``/``OUTPUT_DIR`` at import time (they are
     used e.g. by ``LoadFromString`` and for serialisation), so patch those as
-    well as the package-level attributes. The working directory is moved to a
-    per-test temporary directory so stray output files land there too.
+    well as the package-level attributes (and ``PyscesInterfaces.model_dir``,
+    the default PSC directory of ``convertSBML2PSC``). The working directory
+    is moved to a per-test temporary directory so stray output files land
+    there too. Loading a model changes the working directory to
+    ``PyscesModel.CWD`` (the working directory at import; a known bug, see
+    ``test_model_load.py``), so that is patched to the same directory.
     """
     out_dir = tmp_path / 'output'
     out_dir.mkdir()
@@ -145,6 +150,8 @@ def isolate_pysces_dirs(tmp_path, monkeypatch, model_dir):
     monkeypatch.setattr(pysces, 'output_dir', str(out_dir))
     monkeypatch.setattr(_PyscesModel, 'MODEL_DIR', model_dir)
     monkeypatch.setattr(_PyscesModel, 'OUTPUT_DIR', str(out_dir))
+    monkeypatch.setattr(_PyscesModel, 'CWD', str(tmp_path))
+    monkeypatch.setattr(_PyscesInterfaces, 'model_dir', model_dir)
     monkeypatch.chdir(tmp_path)
     return out_dir
 

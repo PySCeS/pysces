@@ -91,10 +91,11 @@ A = 1
 '''
 CORE_RATES = {'R1': 9.0, 'R2': 1.01, 'R3': 6.0}
 
-# A rule on a variable species (S2), a piecewise in a rule, a rate rule and
-# an event with a delay.
+# A rule on a fixed species that a reaction uses (S2; a rule on a variable
+# species in a reaction is not allowed, see test_model_rules.py), a piecewise
+# in a rule, a rate rule and an event with a delay.
 RULES_MODEL = '''
-FIX: X0 X2
+FIX: X0 X2 S2
 R1:
     X0 = S1
     k1*X0*pw
@@ -411,10 +412,10 @@ class TestEvaluation:
         assert X4() == 20.0
         assert core.R3.products == [X4] and X4.isProductOf() == ['R3']
 
-    def test_variable_species_rule(self, rules_core):
+    def test_boundary_species_rule(self, rules_core):
         S2 = rules_core.S2
-        assert isinstance(S2, core2.SpeciesAssignmentRule) and not S2.fixed
-        assert rules_core.species_variable[1] is S2
+        assert isinstance(S2, core2.SpeciesAssignmentRule) and S2.fixed
+        assert 'S2' in rules_core.hasFixedSpecies()
         assert rules_core.R3.substrates == [S2]
         rules_core.S1.setValue(1.5)
         assert S2() == 3.0 and rules_core.R3() == 3.0

@@ -39,9 +39,13 @@ Known bugs (strict xfails until fixed), user decisions 2026-12-08:
    ``ValueError`` from the parser; it should be a clear error.
 7. Leftover debug output: a stray ``<`` prints ``t LexToken(...)`` and an
    ``ObjectiveFunctions`` block prints its raw lines.
-8. ``_TIME_`` in a rate equation is taken for an uninitialised parameter, and
-   evaluating the rate raises ``TypeError``. Rate equations cannot depend on
-   time explicitly; loading should fail with a clear error.
+8. ``_TIME_`` in a rate equation is also taken for an uninitialised
+   parameter (load warning, listed in ``mod.parameters``), although
+   simulations are correct. User decision 2026-12-09 (replaces the earlier
+   "clear load error"): time in rate equations is supported, as in SBML.
+   ``State()`` on such a model raises ``TypeError`` before any simulation,
+   and after one silently uses the last simulation time; it should raise a
+   clear error (no steady state for time-dependent rates).
 9. A parameter initialised with an expression of other symbols
    (``k3 = k1*2``) prints ``Initialisation error`` and becomes ``None``. It
    should be a clear load error pointing to initial assignments (``!I``).
@@ -581,10 +585,32 @@ class TestExpressions:
         assert np.isnan(mod.R2())
 
     @pytest.mark.model
+    def test_time_in_rate_equation(self, string_model):
+        # dS1/dt = t - 2*S1, S1(0) = 1
+        mod = string_model(base_with('k1*X0', 'k1*X0*_TIME_'), name='time_req')
+        mod.sim_end = 4
+        mod.sim_points = 9
+        mod.Simulate()
+        t = mod.data_sim.getTime()
+        expected = t / 2 - 0.25 + 1.25 * np.exp(-2 * t)
+        assert mod.data_sim.getSimData('S1')[:, 1] == pytest.approx(expected, rel=1e-5)
+
+    @pytest.mark.model
     @pytest.mark.xfail(strict=True, reason='bug 8: _TIME_ taken for a parameter')
-    def test_time_in_rate_equation_raises(self, string_model):
-        with pytest.raises((ValueError, AssertionError), match='_TIME_'):
-            string_model(base_with('k2*S1', 'k2*S1*_TIME_'), name='time_req')
+    def test_time_is_not_a_parameter(self, string_model, capsys):
+        mod = string_model(base_with('k1*X0', 'k1*X0*_TIME_'), name='time_req')
+        assert '_TIME_' not in capsys.readouterr().out
+        assert '_TIME_' not in mod.parameters
+
+    @pytest.mark.model
+    @pytest.mark.xfail(strict=True, reason='bug 8: State() with time-dependent rates')
+    @pytest.mark.parametrize('simulated', [False, True])
+    def test_time_steady_state_raises(self, string_model, simulated):
+        mod = string_model(base_with('k1*X0', 'k1*X0*_TIME_'), name='time_req')
+        if simulated:
+            mod.doSim(4, 9)
+        with pytest.raises((ValueError, RuntimeError), match='_TIME_|time'):
+            mod.State()
 
     @pytest.mark.model
     @pytest.mark.xfail(strict=True, reason='bug 9: becomes None')

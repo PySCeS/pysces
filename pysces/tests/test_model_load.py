@@ -13,6 +13,15 @@ rate equations).
 the model stores a reference to the ``pandas`` module (``PysMod.__pandas``),
 which ``copy.deepcopy`` cannot copy, so ``clone()`` raises ``TypeError``. That
 case is marked as a strict xfail until the bug is fixed.
+
+Known bug (strict xfail), found 2026-12-09: loading a model changes the
+working directory to ``PyscesModel.CWD``, the working directory when PySCeS
+was imported (``output_dir`` with ``change_dir_on_start``): ``ParsePSC`` moves
+to a temporary directory and returns to ``CWD`` instead of to where it was.
+After ``os.chdir()`` to another directory, the next load silently moves back,
+and files written with relative paths end up elsewhere. Loading should leave
+the working directory unchanged. (conftest.py patches ``CWD`` to each test's
+temporary directory.)
 """
 
 import os
@@ -112,6 +121,14 @@ class TestLoadFromFile:
     def test_doload_after_autoload_only_informs(self, linear1, capsys):
         linear1.doLoad()
         assert 'automatically loads the model' in capsys.readouterr().out
+
+    @pytest.mark.xfail(strict=True, reason='loading changes the working directory')
+    def test_working_directory_unchanged(self, model_dir, tmp_path, monkeypatch):
+        work = tmp_path / 'work'
+        work.mkdir()
+        monkeypatch.chdir(work)
+        pysces.model('pysces_test_linear1.psc', dir=model_dir)
+        assert os.getcwd() == str(work)
 
 
 class TestLoadFromString:
@@ -231,6 +248,7 @@ class TestParseErrors:
         mod = string_model(SYNTAX_MODEL.replace('k5 = 0.1\n', ''), name='no_k5')
         assert 'parameter "k5"  has not been initialised' in capsys.readouterr().out
         assert mod.k5 is None
+
 
 DATATYPES = [
     pytest.param(None, id='numpy'),
