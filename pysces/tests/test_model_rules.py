@@ -46,6 +46,10 @@ Known bugs (strict xfails until fixed):
   (``topolgical_sort`` in ``ReloadInitFunc`` is unfinished): with
   ``!I k5 = k3*2`` before ``!I k3 = k2 + 5``, ``k5`` uses the old ``k3``
   (user decision 2026-12-08: should be sorted).
+- An initial assignment that fails to evaluate (e.g. an unknown function)
+  only prints ``WARNING: Init function error``, and every initial assignment
+  is skipped (targets keep their plain initial values). Should be a load error naming the problem, like a failing
+  assignment rule (found 2026-12-10).
 """
 
 import textwrap
@@ -583,6 +587,18 @@ class TestInitialAssignments:
         mod.ReloadInitFunc()
         assert mod.k3 == 15.0
         assert mod.k4 == 20.0
+
+    def test_failing_init_func_keeps_value(self):
+        # current behaviour (no load error yet): warning, and ALL initial
+        # assignments are skipped, not only the failing one
+        mod = load(INITIAL_ASSIGNMENTS.replace('k2 + 5', 'foo(k2)'))
+        assert mod.k3 == 0.0
+        assert mod.k4 == 0.0
+
+    @pytest.mark.xfail(strict=True, reason='only a warning, plain value kept')
+    def test_failing_init_func_is_a_load_error(self):
+        with pytest.raises((ValueError, RuntimeError, AssertionError), match='foo'):
+            load(INITIAL_ASSIGNMENTS.replace('k2 + 5', 'foo(k2)'))
 
     @pytest.mark.xfail(
         strict=True,
