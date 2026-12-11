@@ -35,6 +35,27 @@ except NameError:
 # for METATOOLlink
 import os, re, io
 
+_METATOOL_INSTALL = 'pip install git+https://github.com/PySCeS/pysces-metatool'
+_metatool_legacy_noted = False
+
+
+def _metatool_binaries_in(path):
+    """Return (meta43_int, meta43_double) paths in directory `path`; None if absent."""
+    ext = '.exe' if os.sys.platform == 'win32' else ''
+    found = []
+    for name in ('meta43_int', 'meta43_double'):
+        exe = os.path.join(path, name + ext)
+        found.append(exe if os.path.exists(exe) else None)
+    return tuple(found)
+
+
+def _packaged_metatool_binary(pysces_metatool, kind):
+    """Return the path of a pysces_metatool binary ('int' or 'double'), or None."""
+    try:
+        return pysces_metatool.get_binary_path(kind)
+    except (AttributeError, FileNotFoundError):
+        return None
+
 # for SBWWebLink
 try:
     from urllib.request import (
@@ -299,42 +320,64 @@ class METATOOLlink(object):
     # EModes = ''
 
     def __init__(self, mod, __metatool_path__=None):
-        # Initialise elementary modes
-        self.__mod__ = mod
-        if __metatool_path__ is None:
-            self.__metatool_path__ = os.path.join(mod.__pysces_directory__, 'metatool')
-        else:
-            self.__metatool_path__ = os.path.join(__metatool_path__, 'metatool')
-        assert self.__metatool_path__ != None, '\nPySCeS not found'
+        """
+        Find the METATOOL binaries meta43_int and meta43_double.
 
+        Without `__metatool_path__` they are looked up in this order:
+        1. the pysces_metatool package (pysces-metatool >= 0.8);
+        2. the legacy location <pysces install dir>/metatool, where
+           pysces-metatool 0.7 and earlier copied them.
+        With `__metatool_path__`, only <__metatool_path__>/metatool is used.
+        If none are found, a message explains how to install them and
+        doEModes() does not run.
+        """
+        global _metatool_legacy_noted
+        self.__mod__ = mod
         self.__emode_file__ = self.__mod__.ModelFile[:-4] + '_emodes'
         self.__metatool_file__ = self.__mod__.ModelFile[:-4] + '_metatool'
-        if os.sys.platform == 'win32':
-            self.__emode_exe_int__ = os.path.join(
-                self.__metatool_path__, 'meta43_int.exe'
-            )
-            self.__emode_exe_dbl__ = os.path.join(
-                self.__metatool_path__, 'meta43_double.exe'
-            )
-        else:
-            self.__emode_exe_int__ = os.path.join(self.__metatool_path__, 'meta43_int')
-            self.__emode_exe_dbl__ = os.path.join(
-                self.__metatool_path__, 'meta43_double'
-            )
 
-        if os.path.exists(self.__emode_exe_int__):
-            print('Using METATOOL int', end=' ')
+        if __metatool_path__ is None:
+            exe_int = exe_dbl = None
+            try:
+                import pysces_metatool
+            except ImportError:
+                pysces_metatool = None
+            if pysces_metatool is not None:
+                self.__metatool_path__ = os.path.dirname(pysces_metatool.__file__)
+                exe_int = _packaged_metatool_binary(pysces_metatool, 'int')
+                exe_dbl = _packaged_metatool_binary(pysces_metatool, 'double')
+            if exe_int is None and exe_dbl is None:
+                legacy_path = os.path.join(mod.__pysces_directory__, 'metatool')
+                exe_int, exe_dbl = _metatool_binaries_in(legacy_path)
+                if exe_int is not None or exe_dbl is not None:
+                    self.__metatool_path__ = legacy_path
+                    if not _metatool_legacy_noted:
+                        _metatool_legacy_noted = True
+                        print(
+                            '\nNOTE: using METATOOL binaries from an old '
+                            'pysces-metatool installation in\n  {}\n'
+                            'Please upgrade pysces-metatool:\n  {}\n'.format(
+                                legacy_path, _METATOOL_INSTALL
+                            )
+                        )
+        else:
+            self.__metatool_path__ = os.path.join(__metatool_path__, 'metatool')
+            exe_int, exe_dbl = _metatool_binaries_in(self.__metatool_path__)
+
+        self.__emode_exe_int__ = exe_int
+        self.__emode_exe_dbl__ = exe_dbl
+        if exe_dbl is not None:
+            print('Using METATOOL dbl')
+            self.__emode_intmode__ = False
+        elif exe_int is not None:
+            print('Using METATOOL int')
             self.__emode_intmode__ = True
         else:
-            self.__emode_exe_int__ = None
-        if os.path.exists(self.__emode_exe_dbl__):
-            print('\b\b\b\bdbl')
-            self.__emode_intmode__ = False
-        else:
-            self.__emode_exe_dbl__ = None
-        assert (
-            self.__emode_exe_dbl__ != None or self.__emode_exe_int__ != None
-        ), "\nMETATOOL binaries not available"
+            print(
+                '\nINFO: METATOOL binaries not found, elementary modes cannot be '
+                'calculated.\nInstall pysces-metatool to enable doEModes():\n'
+                '  {}\n'.format(_METATOOL_INSTALL)
+            )
 
     def doEModes(self):
         """
@@ -360,12 +403,15 @@ class METATOOLlink(object):
             'http://www.biologie.hu-berlin.de/biophysics/Theory/tpfeiffer/metatool.html'
         )
 
-        goMode = 0
         fileIn = 'pysces_metatool.dat'
         fileOut = 'pysces_metatool.out'
 
-        goMode = 1
-        if goMode == 1:
+        # run only if the binary for the selected mode (int or dbl) was found
+        if self.__emode_intmode__:
+            goMode = self.__emode_exe_int__ is not None
+        else:
+            goMode = self.__emode_exe_dbl__ is not None
+        if goMode:
             # Build MetaTool input file
             File = open(os.path.join(self.__mod__.ModelOutput, fileIn), 'w')
             # Determine type of reaction
@@ -532,14 +578,10 @@ class METATOOLlink(object):
                 except Exception as EX:
                     print('doEmode:', EX)
                     print(
-                        'WARNING: Unable to open MetaTool output file\nPlease check the MetaTool executables: '
+                        'WARNING: Unable to open MetaTool output file\n'
+                        'Please check the MetaTool executable and its permissions:\n  '
+                        + eModeExe
                     )
-                    if os.name == 'posix':
-                        print(
-                            '/MetaTool/meta43_double /MetaTool/meta43_int\nand their permissions'
-                        )
-                    else:
-                        print('/MetaTool/meta43_double.exe /MetaTool/meta43_int.exe')
             else:
                 print(
                     '\nINFO: non-integer coefficients\
@@ -547,7 +589,12 @@ class METATOOLlink(object):
                 )
                 result = 'Elementary modes not calculated\n'
         else:
-            print('\nNo elementary mode calculation possible - no meta43_xxx.exe')
+            print(
+                '\nINFO: METATOOL {} binary not found, elementary modes not '
+                'calculated.\nInstall pysces-metatool:\n  {}'.format(
+                    'int' if self.__emode_intmode__ else 'dbl', _METATOOL_INSTALL
+                )
+            )
             result = 'Elementary modes not calculated\n'
         self.EModes = result
 
