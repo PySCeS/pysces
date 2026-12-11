@@ -35,10 +35,11 @@ Known bugs (strict xfails until fixed), user decisions 2026-12-09:
    ``setStoichiometricMatrix`` gives a wrong N.
 7. ``Compartment.setArea()`` computes the area of a 2D/3D compartment and
    then overwrites it with None.
-8. ``StructMatrix``: same bugs as the one in ``PyscesStoich`` (see
-   ``test_model_structure.py``): ``getByIdx``/``setByIdx`` use original
-   indices as array positions, and an unknown label in
+8. ``StructMatrix``: same bug as the one in ``PyscesStoich`` (see
+   ``test_model_structure.py``): an unknown label in
    ``getRowsByName``/``getColsByName`` prints and returns None.
+   (``getByIdx``/``setByIdx`` used original indices as array positions;
+   fixed.)
 9. ``setGlobalUnits(substance=(multiplier, scale))`` stores the tuple in place
    of the unit's dict (``kind``, ``multiplier``, ``scale``, ``exponent``), so
    the next PSC export fails, and it changes the model's own units (the core
@@ -690,13 +691,11 @@ class TestStructMatrix:
         with pytest.raises(AssertionError, match='column labels'):
             sm.getColsByName('a')
 
-    @pytest.mark.xfail(strict=True, reason='bug 8: getByIdx uses indices as positions')
     def test_get_by_original_index(self, sm):
         for i, r in enumerate(sm.ridx):
             for j, c in enumerate(sm.cidx):
                 assert sm.getByIdx(r, c) == sm.array[i, j]
 
-    @pytest.mark.xfail(strict=True, reason='bug 8: setByIdx uses indices as positions')
     def test_set_by_original_index(self, sm):
         for i, r in enumerate(sm.ridx):
             for j, c in enumerate(sm.cidx):

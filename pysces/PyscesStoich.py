@@ -76,11 +76,11 @@ class StructMatrix:
         return self.array
 
     def getRowsByIdx(self, *args):
-        """Return the rows referenced by index (1,3,5)"""
+        """Return the rows at array positions (1,3,5); getByIdx takes original indices"""
         return self.array.take(args, axis=0)
 
     def getColsByIdx(self, *args):
-        """Return the columns referenced by index (1,3,5)"""
+        """Return the columns at array positions (1,3,5); getByIdx takes original indices"""
         return self.array.take(args, axis=1)
 
     def setRow(self, src):
@@ -139,9 +139,10 @@ class StructMatrix:
             return self.ridx, self.cidx
 
     def getByIdx(self, row, col):
+        """Return the element for original row/col indices (values in ridx/cidx)"""
         assert row in self.ridx, '\n%s is an invalid index' % row
         assert col in self.cidx, '\n%s is an invalid index' % col
-        return self.array[row, col]
+        return self.array[list(self.ridx).index(row), list(self.cidx).index(col)]
 
     def getByName(self, row, col):
         assert row in self.row, '\n%s is an invalid name' % row
@@ -149,9 +150,10 @@ class StructMatrix:
         return self.array[self.row.index(row), self.col.index(col)]
 
     def setByIdx(self, row, col, val):
+        """Set the element for original row/col indices (values in ridx/cidx)"""
         assert row in self.ridx, '\n%s is an invalid index' % row
         assert col in self.cidx, '\n%s is an invalid index' % col
-        self.array[row, col] = val
+        self.array[list(self.ridx).index(row), list(self.cidx).index(col)] = val
 
     def setByName(self, row, col, val):
         assert row in self.row, '\n%s is an invalid name' % row

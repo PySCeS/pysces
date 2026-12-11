@@ -120,12 +120,13 @@ class TestStructMatrix:
     """``StructMatrix`` accessors, on moiety1 (whose K, L and Nr have reordered
     or selected rows, so original indices and array positions differ).
 
-    Known bugs (strict xfails), user decisions 2026-12-06:
+    ``getRowsByIdx``/``getColsByIdx`` take array positions; ``getByIdx``/
+    ``setByIdx`` take original indices (values in ``ridx``/``cidx``), looked up
+    at their position (they used to use them as positions: an ``IndexError``
+    or another species'/reaction's value).
 
-    - ``getByIdx``/``setByIdx`` check that row/col are original indices (in
-      ``ridx``/``cidx``) but then use them as array positions: an
-      ``IndexError`` or another species'/reaction's value. Intended: original
-      indices, looked up at their position.
+    Known bug (strict xfail), user decision 2026-12-06:
+
     - ``getRowsByName``/``getColsByName`` with an unknown label print a
       message and return None; they should raise an error naming the label.
     """
@@ -180,18 +181,12 @@ class TestStructMatrix:
             (r, c, i, j) for i, r in enumerate(sm.ridx) for j, c in enumerate(sm.cidx)
         ]
 
-    @pytest.mark.xfail(
-        strict=True, reason='getByIdx uses original indices as positions'
-    )
     @pytest.mark.parametrize('name', ['Nrmatrix', 'Kmatrix', 'Lmatrix'])
     def test_get_by_original_index(self, moiety1, name):
         sm = getattr(moiety1, name)
         for r, c, i, j in self._positions(sm):
             assert sm.getByIdx(r, c) == sm.array[i, j]
 
-    @pytest.mark.xfail(
-        strict=True, reason='setByIdx uses original indices as positions'
-    )
     @pytest.mark.parametrize('name', ['Nrmatrix', 'Kmatrix', 'Lmatrix'])
     def test_set_by_original_index(self, moiety1, name):
         sm = getattr(moiety1, name)
