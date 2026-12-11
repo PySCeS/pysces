@@ -120,14 +120,14 @@ class TestStructMatrix:
     """``StructMatrix`` accessors, on moiety1 (whose K, L and Nr have reordered
     or selected rows, so original indices and array positions differ).
 
-    Known bugs (strict xfails), user decisions 2026-12-06:
+    ``getRowsByIdx``/``getColsByIdx`` take array positions; ``getByIdx``/
+    ``setByIdx`` take original indices (values in ``ridx``/``cidx``), looked up
+    at their position (they used to use them as positions: an ``IndexError``
+    or another species'/reaction's value).
 
-    - ``getByIdx``/``setByIdx`` check that row/col are original indices (in
-      ``ridx``/``cidx``) but then use them as array positions: an
-      ``IndexError`` or another species'/reaction's value. Intended: original
-      indices, looked up at their position.
-    - ``getRowsByName``/``getColsByName`` with an unknown label print a
-      message and return None; they should raise an error naming the label.
+    ``getRowsByName``/``getColsByName`` with an unknown label raise a
+    ``ValueError`` naming it and the valid labels (they used to print a
+    message and return None).
     """
 
     @pytest.mark.parametrize('name', STRUCT_MATRICES)
@@ -180,18 +180,12 @@ class TestStructMatrix:
             (r, c, i, j) for i, r in enumerate(sm.ridx) for j, c in enumerate(sm.cidx)
         ]
 
-    @pytest.mark.xfail(
-        strict=True, reason='getByIdx uses original indices as positions'
-    )
     @pytest.mark.parametrize('name', ['Nrmatrix', 'Kmatrix', 'Lmatrix'])
     def test_get_by_original_index(self, moiety1, name):
         sm = getattr(moiety1, name)
         for r, c, i, j in self._positions(sm):
             assert sm.getByIdx(r, c) == sm.array[i, j]
 
-    @pytest.mark.xfail(
-        strict=True, reason='setByIdx uses original indices as positions'
-    )
     @pytest.mark.parametrize('name', ['Nrmatrix', 'Kmatrix', 'Lmatrix'])
     def test_set_by_original_index(self, moiety1, name):
         sm = getattr(moiety1, name)
@@ -204,20 +198,23 @@ class TestStructMatrix:
         with pytest.raises(AssertionError, match='invalid index'):
             K.getByIdx(max(K.ridx) + 1, K.cidx[0])
 
-    @pytest.mark.xfail(strict=True, reason='unknown labels print and return None')
-    @pytest.mark.parametrize('method', ['getRowsByName', 'getColsByName'])
-    def test_unknown_label(self, moiety1, method):
-        with pytest.raises((KeyError, ValueError), match='nothing'):
-            getattr(moiety1.Nmatrix, method)('nothing')
+    @pytest.mark.parametrize(
+        'method, axis', [('getRowsByName', 'row'), ('getColsByName', 'col')]
+    )
+    def test_unknown_label(self, moiety1, method, axis):
+        N = moiety1.Nmatrix
+        valid = getattr(N, axis)[0]
+        with pytest.raises(ValueError, match='nothing.*Valid.*%s' % valid):
+            getattr(N, method)(valid, 'nothing')
 
 
 # ---------------------------------------------------------------------------
-# Rank bug in the structural analysis (see test_stoich.py, bug 1)
+# Rank detection in the structural analysis (see test_stoich.py)
 # ---------------------------------------------------------------------------
 
 # A random 40 x 57 network (sparse columns: (species, coefficient)). As a
-# model, PySCeS finds rank 37 instead of 38 for both L and K, so its K/L
-# consistency check passes, and reports 3 conservation relations instead of 2,
+# model, PySCeS used to find rank 37 instead of 38 for both L and K, so its K/L
+# consistency check passed, and reported 3 conservation relations instead of 2,
 # one of them spurious (G . N != 0), without any warning.
 RANK_BUG_NETWORK = [
     ((2, -2), (30, -2)), ((30, -1), (33, 1)), ((20, 1),), ((21, 1), (27, 2)),
@@ -269,8 +266,7 @@ def network_psc(columns):
     return '\n'.join(lines) + '\n'
 
 
-@pytest.mark.xfail(strict=True, reason='LU analysis underestimates the rank')
-def test_rank_bug_gives_spurious_moiety(string_model):
+def test_no_spurious_moiety(string_model):
     mod = string_model(network_psc(RANK_BUG_NETWORK), name='rank_bug')
     N = mod.nmatrix
     r = np.linalg.matrix_rank(N)

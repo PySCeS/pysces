@@ -20,18 +20,20 @@ tests check the flags there, not the placeholder matrices.
 ``castCopyAndTranspose`` are not tested: they are unused and to be removed
 (user decision 2026-12-06).
 
-Known bugs (strict xfails until fixed), user decisions 2026-12-06:
+Rank detection: the LU analysis repeats pivot sorting and factorization until
+the matrix is in echelon form. It used to stop as soon as the row below the
+last pivot was zero, even when rows further down were not, and so
+underestimated the rank of about 3% of random network matrices with up to 60
+species (a spurious conservation relation in models, without a warning; see
+``test_model_structure.py``). The 15 x 18 matrix below is one such case, and
+larger random networks are part of the random-network tests.
 
-1. The LU analysis can underestimate the rank of N (never overestimate it),
-   depending on the row order; seen in about 1% of random network matrices
-   with 20-29 species, more often in larger ones. For models this gives a
-   spurious conservation relation without a warning (see
-   ``test_model_structure.py``). Here: a 15 x 18 matrix whose K has rank 12
-   instead of 13.
-2. An all-zero N raises ``UnboundLocalError``; it should raise a clear
-   ``ValueError``.
-3. ``assertRank2`` raises ``NameError`` (undefined ``LinAlgError``); it should
-   raise ``numpy.linalg.LinAlgError``.
+An all-zero N (no variable species changes in any reaction) raises a
+``ValueError`` that says so; it used to raise ``UnboundLocalError``.
+
+``assertRank2`` (a non-2-D array) and ``PLUfactorize`` (LAPACK reports an
+illegal argument) raise ``numpy.linalg.LinAlgError``; both used to raise
+``NameError`` (``LinAlgError`` was undefined).
 """
 
 import contextlib
@@ -118,11 +120,24 @@ def test_assert_rank2_accepts_2d(math_array):
     math_array.assertRank2(np.zeros((2, 3)), np.zeros((1, 1)))
 
 
-# bug 3 (user decision 2026-12-06: numpy.linalg.LinAlgError)
-@pytest.mark.xfail(strict=True, raises=NameError, reason='LinAlgError is not defined')
 def test_assert_rank2_rejects_1d(math_array):
-    with pytest.raises(np.linalg.LinAlgError):
-        math_array.assertRank2(np.zeros(3))
+    with pytest.raises(np.linalg.LinAlgError, match='two-dimensional'):
+        math_array.assertRank2(np.zeros((2, 2)), np.zeros(3))
+
+
+def test_plufactorize_illegal_argument(monkeypatch):
+    # getrf only reports an illegal argument for invalid calls, which
+    # PLUfactorize does not make, so a fake LAPACK reports one
+    class FakeLapack:
+        @staticmethod
+        def dgetrf(a):
+            return a, np.zeros(a.shape[0], dtype=int), -4
+
+    monkeypatch.setattr(PyscesStoich, 'myflapack', FakeLapack)
+    stc = PyscesStoich.Stoich(np.eye(2))
+    with pytest.raises(np.linalg.LinAlgError, match='argument 4'):
+        with contextlib.redirect_stdout(io.StringIO()):
+            stc.PLUfactorize(np.eye(2))
 
 
 # ---------------------------------------------------------------------------
@@ -224,8 +239,6 @@ def random_network(seed, n_species, n_reactions):
     return N[:, N.any(axis=0)]
 
 
-# small networks (up to 15 species), where the rank bug is rare; these seeds
-# are all analysed correctly
 @pytest.mark.parametrize('seed', range(40))
 def test_random_networks(seed):
     rng = np.random.default_rng(1000 + seed)
@@ -234,7 +247,23 @@ def test_random_networks(seed):
     check_invariants(N, stc)
 
 
-# bug 1: K rank 12 instead of 13 (sparse columns: (species, coefficient))
+# Larger networks (20-60 species), where the old stopping test failed most
+# often: it got the rank wrong for seeds 9, 11, 38, 39, 72, 76 and 78, each for
+# N and N transposed (14 of these 200 cases).
+@pytest.mark.parametrize('transpose', [False, True], ids=['N', 'N transposed'])
+@pytest.mark.parametrize('seed', range(100))
+def test_larger_random_networks(seed, transpose):
+    rng = np.random.default_rng(2000 + seed)
+    ns = int(rng.integers(20, 61))
+    N = random_network(seed, ns, int(rng.integers(ns // 2, int(1.5 * ns))))
+    if transpose:
+        N = N.T.copy()
+    stc, _ = analyse(N)
+    check_invariants(N, stc)
+
+
+# K rank 12 instead of 13 with the old stopping test (sparse columns:
+# (species, coefficient))
 RANK_BUG_COLUMNS = [
     ((12, 1),), ((0, 1),), ((1, 1), (12, 2)), ((14, -1),), ((5, -1),),
     ((7, -1), (8, -1)), ((6, -1), (13, -1)), ((4, -1), (6, -2)), ((6, -1),),
@@ -251,11 +280,10 @@ def from_columns(columns, n_species):
     return N
 
 
-@pytest.mark.xfail(strict=True, reason='LU analysis underestimates the rank')
 @pytest.mark.parametrize('transpose', [False, True], ids=['N', 'N transposed'])
 def test_rank_bug(transpose):
     N = from_columns(RANK_BUG_COLUMNS, 15)
-    if transpose:  # then L is wrong instead of K
+    if transpose:  # then L was wrong instead of K
         N = N.T.copy()
     assert np.linalg.matrix_rank(N) == 13
     stc, _ = analyse(N)
@@ -298,11 +326,13 @@ def test_diagnostic_mode():
     assert_array_equal(stc_diag.lmatrix, stc.lmatrix)
 
 
-# bug 2 (user decision 2026-12-06: a clear ValueError)
-@pytest.mark.xfail(strict=True, raises=UnboundLocalError, reason='all-zero N')
-def test_all_zero_matrix():
-    with pytest.raises(ValueError):
-        analyse(np.zeros((3, 2)))
+@pytest.mark.parametrize('transpose', [False, True], ids=['N', 'N transposed'])
+def test_all_zero_matrix(transpose):
+    N = np.zeros((3, 2))
+    if transpose:
+        N = N.T.copy()
+    with pytest.raises(ValueError, match='only zero entries'):
+        analyse(N)
 
 
 @pytest.mark.parametrize(

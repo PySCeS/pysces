@@ -666,11 +666,11 @@ class StructMatrix(NewCoreBase):
         return self.array
 
     def getRowsByIdx(self, *args):
-        """Return the rows referenced by index (1,3,5)"""
+        """Return the rows at array positions (1,3,5); getByIdx takes original indices"""
         return self.array.take(args, axis=0)
 
     def getColsByIdx(self, *args):
-        """Return the columns referenced by index (1,3,5)"""
+        """Return the columns at array positions (1,3,5); getByIdx takes original indices"""
         return self.array.take(args, axis=1)
 
     def setRow(self, src):
@@ -689,25 +689,27 @@ class StructMatrix(NewCoreBase):
         """
         self.col = [src[c] for c in self.cidx]
 
+    @staticmethod
+    def _labelPositions(labels, args, axis):
+        """Return the positions of the labels args; ValueError for unknown labels"""
+        labels = list(labels)
+        unknown = [str(l) for l in args if l not in labels]
+        if unknown:
+            raise ValueError(
+                'Unknown %s label(s): %s. Valid %s labels are: %s'
+                % (axis, ', '.join(unknown), axis, ', '.join(map(str, labels)))
+            )
+        return [labels.index(l) for l in args]
+
     def getRowsByName(self, *args):
         """Return the rows referenced by label ('s','x','d')"""
         assert self.row != None, "\nI need row labels"
-        try:
-            return self.array.take([self.row.index(l) for l in args], axis=0)
-        except Exception as ex:
-            print(ex)
-            print("\nValid row labels are: %s" % self.row)
-            return None
+        return self.array.take(self._labelPositions(self.row, args, 'row'), axis=0)
 
     def getColsByName(self, *args):
         """Return the columns referenced by label ('s','x','d')"""
         assert self.col != None, "\nI need column labels"
-        try:
-            return self.array.take([self.col.index(l) for l in args], axis=1)
-        except Exception as ex:
-            print(ex)
-            print("Valid column labels are: %s" % self.col)
-            return None
+        return self.array.take(self._labelPositions(self.col, args, 'column'), axis=1)
 
     def getLabels(self, axis='all'):
         """Return the matrix labels ([rows],[cols]) where axis='row'/'col'/'all'"""
@@ -728,9 +730,10 @@ class StructMatrix(NewCoreBase):
             return self.ridx, self.cidx
 
     def getByIdx(self, row, col):
+        """Return the element for original row/col indices (values in ridx/cidx)"""
         assert row in self.ridx, '\n%s is an invalid index' % row
         assert col in self.cidx, '\n%s is an invalid index' % col
-        return self.array[row, col]
+        return self.array[list(self.ridx).index(row), list(self.cidx).index(col)]
 
     def getByName(self, row, col):
         assert row in self.row, '\n%s is an invalid name' % row
@@ -738,9 +741,10 @@ class StructMatrix(NewCoreBase):
         return self.array[self.row.index(row), self.col.index(col)]
 
     def setByIdx(self, row, col, val):
+        """Set the element for original row/col indices (values in ridx/cidx)"""
         assert row in self.ridx, '\n%s is an invalid index' % row
         assert col in self.cidx, '\n%s is an invalid index' % col
-        self.array[row, col] = val
+        self.array[list(self.ridx).index(row), list(self.cidx).index(col)] = val
 
     def setByName(self, row, col, val):
         assert row in self.row, '\n%s is an invalid name' % row
