@@ -31,11 +31,9 @@ larger random networks are part of the random-network tests.
 An all-zero N (no variable species changes in any reaction) raises a
 ``ValueError`` that says so; it used to raise ``UnboundLocalError``.
 
-Known bugs (strict xfails until fixed), user decisions 2026-12-06 (numbered as
-in the original list; 1 and 2 are fixed):
-
-3. ``assertRank2`` raises ``NameError`` (undefined ``LinAlgError``); it should
-   raise ``numpy.linalg.LinAlgError``.
+``assertRank2`` (a non-2-D array) and ``PLUfactorize`` (LAPACK reports an
+illegal argument) raise ``numpy.linalg.LinAlgError``; both used to raise
+``NameError`` (``LinAlgError`` was undefined).
 """
 
 import contextlib
@@ -122,11 +120,24 @@ def test_assert_rank2_accepts_2d(math_array):
     math_array.assertRank2(np.zeros((2, 3)), np.zeros((1, 1)))
 
 
-# bug 3 (user decision 2026-12-06: numpy.linalg.LinAlgError)
-@pytest.mark.xfail(strict=True, raises=NameError, reason='LinAlgError is not defined')
 def test_assert_rank2_rejects_1d(math_array):
-    with pytest.raises(np.linalg.LinAlgError):
-        math_array.assertRank2(np.zeros(3))
+    with pytest.raises(np.linalg.LinAlgError, match='two-dimensional'):
+        math_array.assertRank2(np.zeros((2, 2)), np.zeros(3))
+
+
+def test_plufactorize_illegal_argument(monkeypatch):
+    # getrf only reports an illegal argument for invalid calls, which
+    # PLUfactorize does not make, so a fake LAPACK reports one
+    class FakeLapack:
+        @staticmethod
+        def dgetrf(a):
+            return a, np.zeros(a.shape[0], dtype=int), -4
+
+    monkeypatch.setattr(PyscesStoich, 'myflapack', FakeLapack)
+    stc = PyscesStoich.Stoich(np.eye(2))
+    with pytest.raises(np.linalg.LinAlgError, match='argument 4'):
+        with contextlib.redirect_stdout(io.StringIO()):
+            stc.PLUfactorize(np.eye(2))
 
 
 # ---------------------------------------------------------------------------

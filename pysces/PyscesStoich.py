@@ -167,7 +167,6 @@ class MathArrayFunc(object):
     array_kind = {'i': 0, 'l': 0, 'f': 0, 'd': 0, 'F': 1, 'D': 1}
     array_precision = {'i': 1, 'l': 1, 'f': 0, 'd': 1, 'F': 0, 'D': 1}
     array_type = [['f', 'd'], ['F', 'D']]
-    LinAlgError = 'LinearAlgebraError'
 
     def commonType(self, *arrays):
         """
@@ -229,7 +228,7 @@ class MathArrayFunc(object):
         """
         for a in arrays:
             if len(a.shape) != 2:
-                raise LinAlgError('Array must be two-dimensional')
+                raise numpy.linalg.LinAlgError('Array must be two-dimensional')
 
     def SwapCol(self, res_a, r1, r2):
         """
@@ -760,8 +759,10 @@ class Stoich(MathArrayFunc):
         results = list(results)
 
         if results[2] < 0:
-            print('Argument ', results['info'], ' had an illegal value')
-            raise LinAlgError
+            raise numpy.linalg.LinAlgError(
+                'LU factorization (getrf): argument %d had an illegal value'
+                % -results[2]
+            )
         elif results[2] > 0:
             pass
 
