@@ -35,6 +35,8 @@ requirements:
     - assimulo
 
 test:
+  requires:
+    - pytest
   imports:
     - pysces
   commands:

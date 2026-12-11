@@ -21,7 +21,6 @@ from __future__ import unicode_literals
 import sys, pickle
 from multiprocess import Pool
 from pysces.PyscesParScan import Analyze
-from time import sleep
 
 
 if __name__ == '__main__':
@@ -57,11 +56,14 @@ if __name__ == '__main__':
     print("Submitted tasks:", len(arl))
     print("\nPARALLEL COMPUTATION\n--------------------")
 
-    while arl[-1].ready() != True:
-        sleep(5)
-        print('Tasks to go... ', [r.ready() for r in arl].count(False))
-        # wait until all tasks are completed
-    arl[-1].wait()
+    # wait until all tasks are completed; report progress when the oldest
+    # pending task finishes, or every 5 s
+    while True:
+        pending = [r for r in arl if not r.ready()]
+        if not pending:
+            break
+        print('Tasks to go... ', len(pending))
+        pending[0].wait(5)
 
     # get results
     print("\nGATHER RESULT\n-------------")

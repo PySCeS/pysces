@@ -24,7 +24,7 @@ dependencies = [
 dynamic = ['version']
 description = 'The Python Simulator for Cellular Systems - simulation and analysis tools for modelling biological systems'
 readme = 'DESCRIPTION.md'
-requires-python = '>=3.9'
+requires-python = '>=3.12'
 license = {text = 'BSD 3-Clause'}
 authors = [
   {name = 'Brett Olivier', email = 'pysces@googlegroups.com'},
@@ -59,11 +59,14 @@ classifiers=[
 parscan = ['ipyparallel', 'multiprocess']
 cvode = ['assimulo']
 sbml = ['python_libsbml']
+test = ['pytest', 'pytest-timeout']
 all = [
 	'ipyparallel',
 	'multiprocess',
 	'assimulo',
-	'python_libsbml'
+	'python_libsbml',
+	'pytest',
+	'pytest-timeout',
 ]
 
 [project.urls]
@@ -73,12 +76,59 @@ source = "https://github.com/PySCeS/pysces"
 download = "https://github.com/PySCeS/pysces/releases"
 tracker = "https://github.com/PySCeS/pysces/issues"
 
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["pysces/tests"]
+addopts = "-ra"
+markers = [
+	"basic: low-level numerical algorithm tests (level 1)",
+	"model: model-based tests: steady state, MCA, scans (level 2)",
+	"external: tests needing the Fortran NLEQ2/PITCON extensions (level 3)",
+	"sbml: tests needing python-libsbml (skipped if not installed)",
+	"cvode: tests needing assimulo/CVODE (skipped if not installed)",
+	"parscan: tests needing ipyparallel and multiprocess (skipped if not installed)",
+	"slow: long-running tests",
+]
+filterwarnings = [
+	"default",
+]
+
+[tool.coverage.run]
+source = ["pysces"]
+omit = [
+	"pysces/tests/*",
+	# legacy modules that are not valid Python 3 and cannot be parsed
+	"pysces/contrib/sbw/*",
+	"pysces/contrib/visualise/*",
+]
+
+[tool.coverage.report]
+skip_empty = true
+
 [tool.cibuildwheel]
-build = "cp314-* cp313-* cp312-* cp311-*"
+build = "cp315-* cp314-* cp313-* cp312-*"
 archs = "auto64"
 skip = "*musllinux*"
 build-verbosity = "3"
-test-command = "python -s -c \"import pysces; pysces.test(3)\""
+# Full suite except the slow tests (only the ParScanner ipcluster tests, which
+# start a cluster; they run in tests.yml). The multiproc ParScanner tests check
+# the spawn start method on Windows/macOS and the installed _multicorescan.py.
+# Importing libsbml and multiprocess first makes a missing package fail the run
+# instead of silently skipping the SBML/parscan tests.
+test-command = "python -s -c \"import libsbml, multiprocess, pysces; pysces.test(4, args=['-m', 'not slow'])\""
+test-requires = [
+	"pytest",
+	"pytest-timeout",
+	"pandas",
+	"python-libsbml",
+	# The parscan marker needs both, although only multiproc tests run here.
+	"ipyparallel",
+	"multiprocess",
+	# assimulo-testing (a beta that provides the assimulo module) only has wheels
+	# for cp311-cp314 on Linux x86_64 and Windows amd64; elsewhere the CVODE
+	# tests are skipped.
+	"assimulo-testing==3.9.0b2; python_version < '3.15' and ((platform_system == 'Linux' and platform_machine == 'x86_64') or (platform_system == 'Windows' and platform_machine == 'AMD64'))",
+]
 build-frontend="pip"
 
 [tool.cibuildwheel.linux]
