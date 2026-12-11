@@ -212,12 +212,12 @@ class TestStructMatrix:
 
 
 # ---------------------------------------------------------------------------
-# Rank bug in the structural analysis (see test_stoich.py, bug 1)
+# Rank detection in the structural analysis (see test_stoich.py)
 # ---------------------------------------------------------------------------
 
 # A random 40 x 57 network (sparse columns: (species, coefficient)). As a
-# model, PySCeS finds rank 37 instead of 38 for both L and K, so its K/L
-# consistency check passes, and reports 3 conservation relations instead of 2,
+# model, PySCeS used to find rank 37 instead of 38 for both L and K, so its K/L
+# consistency check passed, and reported 3 conservation relations instead of 2,
 # one of them spurious (G . N != 0), without any warning.
 RANK_BUG_NETWORK = [
     ((2, -2), (30, -2)), ((30, -1), (33, 1)), ((20, 1),), ((21, 1), (27, 2)),
@@ -269,8 +269,7 @@ def network_psc(columns):
     return '\n'.join(lines) + '\n'
 
 
-@pytest.mark.xfail(strict=True, reason='LU analysis underestimates the rank')
-def test_rank_bug_gives_spurious_moiety(string_model):
+def test_no_spurious_moiety(string_model):
     mod = string_model(network_psc(RANK_BUG_NETWORK), name='rank_bug')
     N = mod.nmatrix
     r = np.linalg.matrix_rank(N)
