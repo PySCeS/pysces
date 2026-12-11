@@ -28,11 +28,12 @@ species (a spurious conservation relation in models, without a warning; see
 ``test_model_structure.py``). The 15 x 18 matrix below is one such case, and
 larger random networks are part of the random-network tests.
 
-Known bugs (strict xfails until fixed), user decisions 2026-12-06:
+An all-zero N (no variable species changes in any reaction) raises a
+``ValueError`` that says so; it used to raise ``UnboundLocalError``.
 
-2. An all-zero N is analysed as rank 0 without an error (it raised
-   ``UnboundLocalError`` before the rank fix); it should raise a clear
-   ``ValueError``.
+Known bugs (strict xfails until fixed), user decisions 2026-12-06 (numbered as
+in the original list; 1 and 2 are fixed):
+
 3. ``assertRank2`` raises ``NameError`` (undefined ``LinAlgError``); it should
    raise ``numpy.linalg.LinAlgError``.
 """
@@ -314,13 +315,13 @@ def test_diagnostic_mode():
     assert_array_equal(stc_diag.lmatrix, stc.lmatrix)
 
 
-# bug 2 (user decision 2026-12-06: a clear ValueError)
-@pytest.mark.xfail(
-    strict=True, reason='all-zero N is analysed as rank 0 without an error'
-)
-def test_all_zero_matrix():
-    with pytest.raises(ValueError):
-        analyse(np.zeros((3, 2)))
+@pytest.mark.parametrize('transpose', [False, True], ids=['N', 'N transposed'])
+def test_all_zero_matrix(transpose):
+    N = np.zeros((3, 2))
+    if transpose:
+        N = N.T.copy()
+    with pytest.raises(ValueError, match='only zero entries'):
+        analyse(N)
 
 
 @pytest.mark.parametrize(

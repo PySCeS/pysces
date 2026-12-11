@@ -1001,6 +1001,12 @@ class Stoich(MathArrayFunc):
         reduced matrix after this, for completeness the row_vector will also be sliced'''
 
         rank = self.EchelonRank(upper_out)
+        if rank == 0:
+            raise ValueError(
+                'Stoichiometric analysis failed: the stoichiometric matrix has only zero '
+                'entries, so no variable species changes in any reaction. Species that '
+                'never change should be declared fixed (FIX:).'
+            )
         upper_out_r = upper_out[:rank, :]
         row_vector_r = row_vector[:rank]
 

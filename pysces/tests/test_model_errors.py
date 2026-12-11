@@ -13,6 +13,9 @@ Intended behaviour (tested as such):
 
 - A ``FIX:`` species that occurs in no reaction is accepted as a fixed species
   (with a load warning).
+- A model in which no variable species changes in any reaction (all-zero N,
+  e.g. a species that only acts as a catalyst) fails to load with a
+  ``ValueError`` that suggests declaring such species fixed.
 - ``sim_end < sim_start`` integrates backwards in time.
 - ``Scan1`` records invalid steady states in ``__scan_errors_par__``/``_idx__``;
   ``scan1_nan_on_bad`` (default True) replaces their rows with NaN and
@@ -129,6 +132,23 @@ class TestInvalidInput:
     def test_no_reactions(self):
         with pytest.raises(AssertionError, match='0 reactions'):
             load('k1 = 1.0\n', name='no_reactions')
+
+    def test_no_species_changes(self):
+        # A only acts as a catalyst, so N is all zero
+        catalyst_only = '''
+        FIX: X0 X1
+
+        R1:
+            A + X0 > A + X1
+            k1*A*X0
+
+        A = 1.0
+        X0 = 1.0
+        X1 = 0.0
+        k1 = 1.0
+        '''
+        with pytest.raises(ValueError, match='declared fixed'):
+            load(catalyst_only, name='catalyst_only')
 
     def test_undefined_symbol_warns(self):
         mod, out = load(SAT.replace('(K + S1)', '(Kx + S1)'), name='undef_sym')
