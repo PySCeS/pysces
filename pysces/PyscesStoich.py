@@ -100,25 +100,27 @@ class StructMatrix:
 
         self.col = [src[c] for c in self.cidx]
 
+    @staticmethod
+    def _labelPositions(labels, args, axis):
+        """Return the positions of the labels args; ValueError for unknown labels"""
+        labels = list(labels)
+        unknown = [str(l) for l in args if l not in labels]
+        if unknown:
+            raise ValueError(
+                'Unknown %s label(s): %s. Valid %s labels are: %s'
+                % (axis, ', '.join(unknown), axis, ', '.join(map(str, labels)))
+            )
+        return [labels.index(l) for l in args]
+
     def getRowsByName(self, *args):
         """Return the rows referenced by label ('s','x','d')"""
         assert self.row != None, "\nI need row labels"
-        try:
-            return self.array.take([self.row.index(l) for l in args], axis=0)
-        except Exception as ex:
-            print(ex)
-            print("\nValid row labels are: %s" % self.row)
-            return None
+        return self.array.take(self._labelPositions(self.row, args, 'row'), axis=0)
 
     def getColsByName(self, *args):
         """Return the columns referenced by label ('s','x','d')"""
         assert self.col != None, "\nI need column labels"
-        try:
-            return self.array.take([self.col.index(l) for l in args], axis=1)
-        except Exception as ex:
-            print(ex)
-            print("Valid column labels are: %s" % self.col)
-            return None
+        return self.array.take(self._labelPositions(self.col, args, 'column'), axis=1)
 
     def getLabels(self, axis='all'):
         """Return the matrix labels ([rows],[cols]) where axis='row'/'col'/'all'"""

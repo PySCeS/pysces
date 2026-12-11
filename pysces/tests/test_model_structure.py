@@ -125,10 +125,9 @@ class TestStructMatrix:
     at their position (they used to use them as positions: an ``IndexError``
     or another species'/reaction's value).
 
-    Known bug (strict xfail), user decision 2026-12-06:
-
-    - ``getRowsByName``/``getColsByName`` with an unknown label print a
-      message and return None; they should raise an error naming the label.
+    ``getRowsByName``/``getColsByName`` with an unknown label raise a
+    ``ValueError`` naming it and the valid labels (they used to print a
+    message and return None).
     """
 
     @pytest.mark.parametrize('name', STRUCT_MATRICES)
@@ -199,11 +198,14 @@ class TestStructMatrix:
         with pytest.raises(AssertionError, match='invalid index'):
             K.getByIdx(max(K.ridx) + 1, K.cidx[0])
 
-    @pytest.mark.xfail(strict=True, reason='unknown labels print and return None')
-    @pytest.mark.parametrize('method', ['getRowsByName', 'getColsByName'])
-    def test_unknown_label(self, moiety1, method):
-        with pytest.raises((KeyError, ValueError), match='nothing'):
-            getattr(moiety1.Nmatrix, method)('nothing')
+    @pytest.mark.parametrize(
+        'method, axis', [('getRowsByName', 'row'), ('getColsByName', 'col')]
+    )
+    def test_unknown_label(self, moiety1, method, axis):
+        N = moiety1.Nmatrix
+        valid = getattr(N, axis)[0]
+        with pytest.raises(ValueError, match='nothing.*Valid.*%s' % valid):
+            getattr(N, method)(valid, 'nothing')
 
 
 # ---------------------------------------------------------------------------

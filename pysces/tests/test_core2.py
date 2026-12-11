@@ -35,11 +35,10 @@ Known bugs (strict xfails until fixed), user decisions 2026-12-09:
    ``setStoichiometricMatrix`` gives a wrong N.
 7. ``Compartment.setArea()`` computes the area of a 2D/3D compartment and
    then overwrites it with None.
-8. ``StructMatrix``: same bug as the one in ``PyscesStoich`` (see
-   ``test_model_structure.py``): an unknown label in
-   ``getRowsByName``/``getColsByName`` prints and returns None.
-   (``getByIdx``/``setByIdx`` used original indices as array positions;
-   fixed.)
+8. Fixed: ``StructMatrix`` had the same bugs as the one in ``PyscesStoich``
+   (see ``test_model_structure.py``): ``getByIdx``/``setByIdx`` used
+   original indices as array positions, and an unknown label in
+   ``getRowsByName``/``getColsByName`` printed and returned None.
 9. ``setGlobalUnits(substance=(multiplier, scale))`` stores the tuple in place
    of the unit's dict (``kind``, ``multiplier``, ``scale``, ``exponent``), so
    the next PSC export fails, and it changes the model's own units (the core
@@ -702,8 +701,9 @@ class TestStructMatrix:
                 sm.setByIdx(r, c, 100.0 + 10 * i + j)
                 assert sm.array[i, j] == 100.0 + 10 * i + j
 
-    @pytest.mark.xfail(strict=True, reason='bug 8: unknown labels print, return None')
-    @pytest.mark.parametrize('method', ['getRowsByName', 'getColsByName'])
-    def test_unknown_label(self, sm, method):
-        with pytest.raises((KeyError, ValueError), match='nothing'):
-            getattr(sm, method)('nothing')
+    @pytest.mark.parametrize(
+        'method, valid', [('getRowsByName', 'a'), ('getColsByName', 'x')]
+    )
+    def test_unknown_label(self, sm, method, valid):
+        with pytest.raises(ValueError, match='nothing.*Valid.*%s' % valid):
+            getattr(sm, method)(valid, 'nothing')
