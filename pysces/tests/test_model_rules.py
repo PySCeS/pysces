@@ -246,6 +246,34 @@ class TestAssignmentRules:
         assert_allclose(xdata[:, 1:], [[6.0, 7.0, nested_a(2.0)]] * 5)
 
 
+@SUBSTITUTE
+class TestCyclicRules:
+    """A rule that uses itself, directly or through other rules, is a load error."""
+
+    def error(self, fstring, substitute):
+        with pytest.raises(ValueError, match='cyclic dependency') as err:
+            load(fstring, substitute=substitute)
+        return str(err.value)
+
+    def test_cycle_through_other_rules(self, substitute):
+        fstring = NESTED_RULES.replace('!F c = k3*3', '!F c = a*3')
+        msg = self.error(fstring, substitute)
+        for rule in ['a = b*2', 'b = c + 1', 'c = a*3']:
+            assert '    {}\n'.format(rule) in msg + '\n'
+
+    def test_self_reference(self, substitute):
+        msg = self.error(SINGLE_RULE.replace('!F a = 2*k3', '!F a = 2*a'), substitute)
+        assert msg.endswith('\n    a = 2*a')
+
+    def test_rule_using_a_cycle_is_not_listed(self, substitute):
+        fstring = NESTED_RULES.replace('!F c = k3*3', '!F c = b*3') + '\n!F d = a\n'
+        msg = self.error(fstring.replace('c = 0.0', 'c = 0.0\nd = 0.0'), substitute)
+        assert '    b = c + 1' in msg
+        assert '    c = b*3' in msg
+        assert 'a = b*2' not in msg
+        assert 'd = a' not in msg
+
+
 class TestDependencyOrder:
     """``PyscesModel._dependency_order``, used to order the assignment rules."""
 

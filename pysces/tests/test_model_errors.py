@@ -17,6 +17,8 @@ Intended behaviour (tested as such):
 - ``Scan1`` records invalid steady states in ``__scan_errors_par__``/``_idx__``;
   ``scan1_nan_on_bad`` (default True) replaces their rows with NaN and
   ``scan1_dropbad`` drops them.
+- Assignment rules with a cyclic dependency fail to load with a
+  ``ValueError`` that lists the rules on the cycle.
 
 Known bugs (strict xfails until fixed), user decisions 2026-12-02:
 
@@ -31,15 +33,13 @@ Known bugs (strict xfails until fixed), user decisions 2026-12-02:
 4. An undefined function in a rate equation loads silently; ``State()`` prints
    ``REq evaluation failure`` but then reports a valid steady state.
 5. Two reactions with the same name: one is silently dropped.
-6. Cyclic assignment rules load with ``Assignment rule error (disabling all
-   rules)``; this should be a load error naming the cycle.
-7. ``Scan1`` with an invalid ``scan_in`` raises ``UnboundLocalError``.
-8. An invalid ``mode_integrator`` raises ``UnboundLocalError``.
-9. A failed CVODE simulation raises assimulo's ``CVodeError``; it should be
+6. ``Scan1`` with an invalid ``scan_in`` raises ``UnboundLocalError``.
+7. An invalid ``mode_integrator`` raises ``UnboundLocalError``.
+8. A failed CVODE simulation raises assimulo's ``CVodeError``; it should be
    flagged like LSODA (message, ``IS_VALID`` False, NaN).
-10. ``Scan1`` with ``scan1_dropbad`` where every point is invalid gives an
-    all-zeros ``scan_res`` (looks like data); it should have 0 rows.
-11. Backwards integration (``sim_end < sim_start``) works with LSODA, but
+9. ``Scan1`` with ``scan1_dropbad`` where every point is invalid gives an
+   all-zeros ``scan_res`` (looks like data); it should have 0 rows.
+10. Backwards integration (``sim_end < sim_start``) works with LSODA, but
     with CVODE it raises ``IndexError`` inside assimulo. This is a PySCeS
     wrapper bug, not a CVODE limitation: assimulo's CVode integrates backwards
     correctly with ``t0`` set and ``solver.backward = True`` (checked
@@ -181,10 +181,9 @@ class TestInvalidInput:
         assert mod.__StateOK__
         assert_allclose(mod.state_species, [s1_ss(1.0)], rtol=1e-8)
 
-    @pytest.mark.xfail(strict=True, reason='rules are disabled with a warning')
     def test_cyclic_assignment_rules(self):
         cyclic = SAT + '\n!F a = b + 1\n!F b = a*2\n'
-        with pytest.raises((AssertionError, ValueError, RuntimeError), match='cycl'):
+        with pytest.raises(ValueError, match='cyclic dependency'):
             load(cyclic, name='cyclic_rules')
 
 

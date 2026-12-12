@@ -320,6 +320,33 @@ def _dependency_order(depends_on):
     return ordered, list(pending)
 
 
+def _cyclic_rules_error(rules, cyclic):
+    """
+    Return a ValueError naming the assignment rules on a dependency cycle.
+
+    Arguments:
+
+    rules: dict of assignment rules ('formula' and 'symbols' per rule)
+    cyclic: the cyclic names returned by _dependency_order
+
+    Rules that only use a rule on a cycle are left out of the message.
+
+    """
+    on_cycle = list(cyclic)
+    pruned = True
+    while pruned:
+        used = {s for name in on_cycle for s in rules[name]['symbols']}
+        pruned = [name for name in on_cycle if name not in used]
+        on_cycle = [name for name in on_cycle if name in used]
+    return ValueError(
+        'Assignment rules with a cyclic dependency (a rule may not use itself, '
+        'directly or through other rules):\n'
+        + '\n'.join(
+            '    {} = {}'.format(name, rules[name]['formula']) for name in on_cycle
+        )
+    )
+
+
 class BagOfStuff(object):
     """
     A collection of attributes defined by row and column lists
@@ -2013,7 +2040,9 @@ class PysMod(object):
             ordered, cyclic = _dependency_order(
                 {ar: assignment_rules[ar]['symbols'] for ar in assignment_rules}
             )
-            for ar in ordered + cyclic:
+            if cyclic:
+                raise _cyclic_rules_error(assignment_rules, cyclic)
+            for ar in ordered:
                 if self.__settings__['cvode_track_assignment_rules']:
                     self._CVODE_extra_output.append(assignment_rules[ar]['name'])
                 evalCode = 'self.{} = {}\n'.format(
@@ -2048,7 +2077,9 @@ class PysMod(object):
             ordered, cyclic = _dependency_order(
                 {ass: assignment_rules[ass]['symbols'] for ass in assignment_rules}
             )
-            for ass in ordered + cyclic:
+            if cyclic:
+                raise _cyclic_rules_error(assignment_rules, cyclic)
+            for ass in ordered:
                 InfixParser.setNameStr('self.', '')
                 InfixParser.FunctionReplacements = symbR
                 InfixParser.parse(assignment_rules[ass]['formula'])
