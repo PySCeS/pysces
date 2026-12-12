@@ -21,19 +21,9 @@ Not supported (so not tested):
 
 Known bugs (strict xfails until fixed):
 
-- Rule evaluation order (``InitialiseRules``): rules that other rules use are
-  not sorted by dependency. With ``a = b*2; b = c + 1; c = k3*3`` declared in
-  that order, the generated code runs ``b, c, a``, so ``b`` uses the old
-  ``c``. One evaluation of the rules gives a stale result; repeated
-  evaluation (steady state, simulation) hides it.
 - Substitute mode only replaces one level of nested rules: ``a`` becomes
   ``(c + 1)*2``, but ``c`` is then never computed (the rules no longer run),
   so the rate equation uses ``c``'s initial value.
-- CVODE extra output for assignment rules (``_update_assignment_rule_code``)
-  replaces every rule symbol in a rule formula with
-  ``data_sim.getSimData(<symbol>)``. Assignment-rule targets are not in the sim
-  data, so ``Simulate()`` raises ``IndexError`` with CVODE when one assignment
-  rule uses another.
 - An assignment rule that fails to evaluate on load (e.g. an unknown function)
   only prints ``Assignment rule error (disabling all rules)``; the targets
   keep their initial values and ``State()`` converges to a wrong steady state.
@@ -219,14 +209,15 @@ class TestAssignmentRules:
         mod = load(NESTED_RULES)
         assert_allclose([mod.a, mod.b, mod.c], [8.0, 4.0, 3.0])
 
-    @pytest.mark.xfail(
-        strict=True, reason='assignment rules are not sorted by dependency'
-    )
     def test_nested_rules_single_evaluation(self):
         mod = load(NESTED_RULES)
         mod.k3 = 2.0
         mod.Forcing_Function()  # runs the rules once, as before each v(s)
         assert_allclose([mod.c, mod.b, mod.a], [6.0, 7.0, nested_a(2.0)])
+
+    def test_nested_rules_code_order(self):
+        mod = load(NESTED_RULES)
+        assert list(mod._NewRuleXCode) == ['c', 'b', 'a']
 
     def test_nested_rules_single_evaluation_bottom_up(self):
         # Declared in dependency order the rules are evaluated correctly.
@@ -252,19 +243,49 @@ class TestAssignmentRules:
         assert_allclose(xdata[:, 1], 3.0)
 
     @pytest.mark.cvode
-    @pytest.mark.xfail(
-        raises=IndexError,
-        strict=True,
-        reason='CVODE extra output looks up rule targets in the sim data',
-    )
     def test_cvode_tracks_nested_rules(self):
+        # The extra output of a rule that uses other rules is computed from
+        # their already computed columns, so it relies on the rule order.
         mod = load(NESTED_RULES)
+        mod.k3 = 2.0
         mod.mode_integrator = 'CVODE'
         mod.sim_end, mod.sim_points = 2.0, 5
         mod.Simulate()
         xdata, labels = mod.data_sim.getXData(lbls=True)
-        assert set(labels[1:]) == {'a', 'b', 'c'}
-        assert_allclose(xdata[:, labels.index('a')], nested_a(1.0))
+        assert labels[1:] == ['c', 'b', 'a']
+        assert_allclose(xdata[:, 1:], [[6.0, 7.0, nested_a(2.0)]] * 5)
+
+
+class TestDependencyOrder:
+    """``PyscesModel._dependency_order``, used to order the assignment rules."""
+
+    def order(self, depends_on):
+        return pysces.PyscesModel._dependency_order(depends_on)
+
+    def test_chain(self):
+        assert self.order({'a': ['b'], 'b': ['c'], 'c': ['k3']}) == (
+            ['c', 'b', 'a'],
+            [],
+        )
+
+    def test_independent_names_keep_input_order(self):
+        depends_on = {'x': ['k1'], 'a': ['b'], 'y': [], 'b': ['k2']}
+        assert self.order(depends_on) == (['x', 'y', 'b', 'a'], [])
+
+    def test_shared_dependency(self):
+        depends_on = {'a': ['b', 'c'], 'b': ['c'], 'c': []}
+        assert self.order(depends_on) == (['c', 'b', 'a'], [])
+
+    def test_cycle(self):
+        # d is behind the cycle a <-> b; e is independent
+        depends_on = {'d': ['a'], 'a': ['b'], 'e': [], 'b': ['a']}
+        assert self.order(depends_on) == (['e'], ['d', 'a', 'b'])
+
+    def test_self_reference_is_a_cycle(self):
+        assert self.order({'a': ['a', 'k1']}) == ([], ['a'])
+
+    def test_empty(self):
+        assert self.order({}) == ([], [])
 
 
 # ---------------------------------------------------------------------------

@@ -290,6 +290,36 @@ def chkmdir():
     pass
 
 
+def _dependency_order(depends_on):
+    """
+    Order names so that each comes after the names it depends on.
+
+    Arguments:
+
+    depends_on: dict mapping each name to the names it uses; names that are
+                not keys of the dict are ignored (parameters, species, ...)
+
+    Returns (ordered, cyclic): ``ordered`` lists the names that can be sorted,
+    keeping the input order where the dependencies allow it; ``cyclic`` lists,
+    in input order, the names on or behind a dependency cycle.
+
+    """
+    pending = {
+        name: {d for d in uses if d in depends_on}
+        for name, uses in depends_on.items()
+    }
+    ordered = []
+    while pending:
+        ready = [name for name, uses in pending.items() if not uses & pending.keys()]
+        if not ready:
+            break
+        # take the first ready name only, so that independent names keep
+        # their input order
+        ordered.append(ready[0])
+        del pending[ready[0]]
+    return ordered, list(pending)
+
+
 class BagOfStuff(object):
     """
     A collection of attributes defined by row and column lists
@@ -1965,7 +1995,6 @@ class PysMod(object):
             and not self.__settings__['mode_substitute_assignment_rules']
         ):
             code_string = ''
-            all_names = []
             for ar in assignment_rules:
                 InfixParser.setNameStr('self.', '')
                 InfixParser.parse(assignment_rules[ar]['formula'])
@@ -1979,22 +2008,12 @@ class PysMod(object):
                 self.__ParsePiecewiseFunctions__(InfixParser.piecewises)
                 # this code has to stay together #
                 assignment_rules[ar]['code_string'] = formula
-                all_names += InfixParser.names
 
-            keep = []
-            rules = list(assignment_rules.keys())
-            dep = rules
-            while len(dep) > 0:
-                dep = []
-                indep = []
-                for ar in rules:
-                    if ar in all_names:
-                        indep.append(ar)
-                    else:
-                        dep.append(ar)
-                keep += dep
-                rules = indep
-            for ar in indep + keep:
+            # evaluate each rule after the rules it uses
+            ordered, cyclic = _dependency_order(
+                {ar: assignment_rules[ar]['symbols'] for ar in assignment_rules}
+            )
+            for ar in ordered + cyclic:
                 if self.__settings__['cvode_track_assignment_rules']:
                     self._CVODE_extra_output.append(assignment_rules[ar]['name'])
                 evalCode = 'self.{} = {}\n'.format(
