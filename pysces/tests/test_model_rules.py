@@ -21,9 +21,6 @@ Not supported (so not tested):
 
 Known bugs (strict xfails until fixed):
 
-- Substitute mode only replaces one level of nested rules: ``a`` becomes
-  ``(c + 1)*2``, but ``c`` is then never computed (the rules no longer run),
-  so the rate equation uses ``c``'s initial value.
 - An assignment rule that fails to evaluate on load (e.g. an unknown function)
   only prints ``Assignment rule error (disabling all rules)``; the targets
   keep their initial values and ``State()`` converges to a wrong steady state.
@@ -183,20 +180,7 @@ class TestAssignmentRules:
         assert mod.a == 0.0
         assert 'k3' in mod.R1.formula
 
-    @pytest.mark.parametrize(
-        'substitute',
-        [
-            False,
-            pytest.param(
-                True,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason='substitute mode expands nested rules one level only',
-                ),
-            ),
-        ],
-        ids=['rules-exec', 'rules-substituted'],
-    )
+    @SUBSTITUTE
     @pytest.mark.parametrize('k3', [1.0, 2.0])
     def test_nested_rules_steady_state(self, substitute, k3):
         mod = load(NESTED_RULES, substitute=substitute)
@@ -204,6 +188,12 @@ class TestAssignmentRules:
         mod.doState()
         assert mod.__StateOK__
         assert_allclose(mod.S1_ss, nested_a(k3) / 2.0, rtol=1e-8)
+
+    def test_nested_rules_substituted_all_the_way(self):
+        mod = load(NESTED_RULES, substitute=True)
+        assert 'k3' in mod.R1.symbols
+        assert not {'a', 'b', 'c'} & set(mod.R1.symbols)
+        assert mod.__rules__['a']['code_string'] == '((self.k3*3.0)+1.0)*2.0'
 
     def test_nested_rules_on_load(self):
         mod = load(NESTED_RULES)

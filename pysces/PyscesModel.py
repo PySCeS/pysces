@@ -2033,6 +2033,7 @@ class PysMod(object):
             for ass in assignment_rules:
                 InfixParser.setNameStr('self.', '')
                 InfixParser.parse(assignment_rules[ass]['formula'])
+                assignment_rules[ass]['symbols'] = InfixParser.names
                 formula = InfixParser.output
                 # this code has to stay together #
                 for pw in InfixParser.piecewises:
@@ -2042,11 +2043,17 @@ class PysMod(object):
                 self.__ParsePiecewiseFunctions__(InfixParser.piecewises)
                 # this code has to stay together #
                 symbR.update({assignment_rules[ass]['name']: formula})
-            for ass in assignment_rules:
+            # expand the rules a rule uses before the rule itself, so that
+            # nested rules are substituted all the way down
+            ordered, cyclic = _dependency_order(
+                {ass: assignment_rules[ass]['symbols'] for ass in assignment_rules}
+            )
+            for ass in ordered + cyclic:
                 InfixParser.setNameStr('self.', '')
                 InfixParser.FunctionReplacements = symbR
                 InfixParser.parse(assignment_rules[ass]['formula'])
                 assignment_rules[ass]['code_string'] = InfixParser.output
+                symbR[assignment_rules[ass]['name']] = InfixParser.output
             self._Function_forced = 'pass\n'
             print('Assignment rule(s) detected and substituted.')
         else:
